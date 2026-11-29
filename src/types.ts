@@ -19,12 +19,25 @@ export type ExcerptSortKey =
   | "dogeared"
   | "updated";
 
+export interface SavedGraphSettings {
+  showTags?: boolean;
+  showOrphans?: boolean;
+  textFadeThreshold?: number;
+  nodeSize?: number;
+  linkThickness?: number;
+  centerForce?: number;
+  repelForce?: number;
+  linkForce?: number;
+  linkDistance?: number;
+}
+
 export interface AtelierBooksSettings {
   booksRootFolder: string;
   googleVisionApiKey: string;
   ocrEllipsis: string;
   memberName: string;
   memberColor: string;
+  graphSettings?: SavedGraphSettings;
 }
 
 export const DEFAULT_SETTINGS: AtelierBooksSettings = {

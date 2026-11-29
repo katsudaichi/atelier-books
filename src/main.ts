@@ -25,10 +25,19 @@ export default class AtelierBooksPlugin extends Plugin {
     this.registerView(
       VIEW_TYPE_ATELIER_GRAPH,
       (leaf: WorkspaceLeaf) =>
-        new AtelierGraphView(leaf, this.repo, async (bookId) => {
-          const shelf = await this.activateBooksView();
-          await shelf?.openBook(bookId);
-        })
+        new AtelierGraphView(
+          leaf,
+          this.repo,
+          async (bookId) => {
+            const shelf = await this.activateBooksView();
+            await shelf?.openBook(bookId);
+          },
+          () => this.settings.graphSettings,
+          (next) => {
+            this.settings.graphSettings = next;
+            void this.saveSettings();
+          }
+        )
     );
 
     // Separate ribbon buttons: Bookshelf & Book Graph

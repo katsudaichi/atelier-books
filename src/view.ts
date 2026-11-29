@@ -2311,13 +2311,30 @@ export class AtelierGraphView extends ItemView {
   private graphSettings: BookGraphSettings = { ...DEFAULT_GRAPH_SETTINGS };
   private settingsOpen = false;
   private refreshTimer: number | null = null;
+  private saveSettingsTimer: number | null = null;
 
   constructor(
     leaf: WorkspaceLeaf,
     private repo: BooksRepository,
-    private onOpenBookInShelf: (bookId: string) => Promise<void>
+    private onOpenBookInShelf: (bookId: string) => Promise<void>,
+    private getSavedGraphSettings?: () => Partial<BookGraphSettings> | undefined,
+    private onSaveGraphSettings?: (settings: Omit<BookGraphSettings, "search">) => void
   ) {
     super(leaf);
+    const saved = this.getSavedGraphSettings?.();
+    if (saved) {
+      this.graphSettings = { ...DEFAULT_GRAPH_SETTINGS, ...saved, search: "" };
+    }
+  }
+
+  private persistGraphSettings(): void {
+    if (!this.onSaveGraphSettings) return;
+    if (this.saveSettingsTimer !== null) window.clearTimeout(this.saveSettingsTimer);
+    this.saveSettingsTimer = window.setTimeout(() => {
+      this.saveSettingsTimer = null;
+      const { search: _omit, ...toSave } = this.graphSettings;
+      this.onSaveGraphSettings?.(toSave);
+    }, 250);
   }
 
   getViewType(): string {
@@ -2348,6 +2365,12 @@ export class AtelierGraphView extends ItemView {
     if (this.refreshTimer !== null) {
       window.clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
+    }
+    if (this.saveSettingsTimer !== null) {
+      window.clearTimeout(this.saveSettingsTimer);
+      this.saveSettingsTimer = null;
+      const { search: _omit, ...toSave } = this.graphSettings;
+      this.onSaveGraphSettings?.(toSave);
     }
   }
 
@@ -2491,6 +2514,7 @@ export class AtelierGraphView extends ItemView {
       this.graphSettings = { ...DEFAULT_GRAPH_SETTINGS };
       this.graphInstance?.updateSettings(this.graphSettings);
       this.graphInstance?.resetView();
+      this.persistGraphSettings();
       this.renderSettingsPanel(panel, onClose);
     });
 
@@ -2569,6 +2593,7 @@ export class AtelierGraphView extends ItemView {
       toggle.setValue(this.graphSettings.showTags).onChange((v) => {
         this.graphSettings.showTags = v;
         this.graphInstance?.updateSettings({ showTags: v });
+        this.persistGraphSettings();
       });
     });
 
@@ -2576,6 +2601,7 @@ export class AtelierGraphView extends ItemView {
       toggle.setValue(this.graphSettings.showOrphans).onChange((v) => {
         this.graphSettings.showOrphans = v;
         this.graphInstance?.updateSettings({ showOrphans: v });
+        this.persistGraphSettings();
       });
     });
 
@@ -2592,6 +2618,7 @@ export class AtelierGraphView extends ItemView {
       (v) => {
         this.graphSettings.textFadeThreshold = v;
         this.graphInstance?.updateSettings({ textFadeThreshold: v });
+        this.persistGraphSettings();
       }
     );
     addNativeSlider(
@@ -2605,6 +2632,7 @@ export class AtelierGraphView extends ItemView {
       (v) => {
         this.graphSettings.nodeSize = v;
         this.graphInstance?.updateSettings({ nodeSize: v });
+        this.persistGraphSettings();
       }
     );
     addNativeSlider(
@@ -2618,6 +2646,7 @@ export class AtelierGraphView extends ItemView {
       (v) => {
         this.graphSettings.linkThickness = v;
         this.graphInstance?.updateSettings({ linkThickness: v });
+        this.persistGraphSettings();
       }
     );
 
@@ -2634,6 +2663,7 @@ export class AtelierGraphView extends ItemView {
       (v) => {
         this.graphSettings.centerForce = v;
         this.graphInstance?.updateSettings({ centerForce: v });
+        this.persistGraphSettings();
       }
     );
     addNativeSlider(
@@ -2647,6 +2677,7 @@ export class AtelierGraphView extends ItemView {
       (v) => {
         this.graphSettings.repelForce = v;
         this.graphInstance?.updateSettings({ repelForce: v });
+        this.persistGraphSettings();
       }
     );
     addNativeSlider(
@@ -2660,6 +2691,7 @@ export class AtelierGraphView extends ItemView {
       (v) => {
         this.graphSettings.linkForce = v;
         this.graphInstance?.updateSettings({ linkForce: v });
+        this.persistGraphSettings();
       }
     );
     addNativeSlider(
@@ -2673,6 +2705,7 @@ export class AtelierGraphView extends ItemView {
       (v) => {
         this.graphSettings.linkDistance = v;
         this.graphInstance?.updateSettings({ linkDistance: v });
+        this.persistGraphSettings();
       }
     );
   }

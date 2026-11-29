@@ -19,6 +19,21 @@ export class OcrCameraModal extends Modal {
   onOpen(): void {
     this.closed = false;
     this.modalEl.addClass("ab-cam-modal");
+    const alignCloseBtn = () => {
+      const root = this.containerEl ?? this.modalEl;
+      for (const el of Array.from(root.querySelectorAll<HTMLElement>(".modal-close-button"))) {
+        const y = "calc(max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px), 54px) + 10px)";
+        el.style.setProperty("position", "fixed", "important");
+        el.style.setProperty("top", y, "important");
+        el.style.setProperty("inset-block-start", y, "important");
+        el.style.setProperty("right", "16px", "important");
+        el.style.setProperty("inset-inline-end", "16px", "important");
+        el.style.setProperty("z-index", "30", "important");
+        el.style.setProperty("color", "#fff", "important");
+      }
+    };
+    alignCloseBtn();
+    window.requestAnimationFrame(alignCloseBtn);
     const { contentEl } = this;
     contentEl.empty();
     contentEl.addClass("ab-cam-content");

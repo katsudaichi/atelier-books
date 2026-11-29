@@ -2637,10 +2637,14 @@
 }
 
 .modal.ab-cam-modal .modal-close-button,
-.modal-container:has(.ab-cam-modal) .modal-close-button {
-  top: calc(env(safe-area-inset-top, 12px) + 12px) !important;
+.modal-container:has(.ab-cam-modal) .modal-close-button,
+body.is-mobile .modal.ab-cam-modal .modal-close-button {
+  position: fixed !important;
+  top: calc(max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px), 54px) + 10px) !important;
+  inset-block-start: calc(max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px), 54px) + 10px) !important;
   right: 16px !important;
-  z-index: 20 !important;
+  inset-inline-end: 16px !important;
+  z-index: 30 !important;
   color: #fff !important;
 }
 

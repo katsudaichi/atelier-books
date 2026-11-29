@@ -968,12 +968,14 @@ export class AtelierBooksView extends ItemView {
           this.shelfScrollTop = 0;
           this.contentEl.scrollTop = 0;
 
-          // Immediately insert a book-shaped loading placeholder card at the top of the shelf
+          // Immediately insert a book-shaped loading placeholder card at the #1 new-book slot
           let placeholderCard: HTMLElement | null = null;
-          const shelfGrid = container.querySelector<HTMLElement>(".ab-shelf-grid");
+          const shelfGrid = container.querySelector<HTMLElement>(".ab-grid");
           if (shelfGrid) {
-            const firstCard = shelfGrid.querySelector<HTMLElement>(".ab-book");
-            const refH = firstCard ? parseFloat(firstCard.style.height) || firstCard.getBoundingClientRect().height : 150;
+            const cards = Array.from(shelfGrid.querySelectorAll<HTMLElement>(".ab-book"));
+            const firstUnpinned = cards.find((el) => !el.querySelector(".ab-cover-pin-badge")) ?? null;
+            const refCard = firstUnpinned ?? cards[0] ?? null;
+            const refH = refCard ? parseFloat(refCard.style.height) || refCard.getBoundingClientRect().height : 150;
             const cardH = Math.max(110, Math.round(refH));
             const cardW = Math.round(cardH * (2 / 3));
 
@@ -987,7 +989,12 @@ export class AtelierBooksView extends ItemView {
             bar.createDiv({ cls: "ab-loading-bar-fill" });
             coverBox.createDiv({ cls: "ab-loading-card-isbn", text: isbn });
 
-            shelfGrid.prepend(placeholderCard);
+            if (firstUnpinned) {
+              shelfGrid.insertBefore(placeholderCard, firstUnpinned);
+            } else {
+              shelfGrid.prepend(placeholderCard);
+            }
+            placeholderCard.scrollIntoView({ behavior: "smooth", block: "nearest" });
           }
 
           try {

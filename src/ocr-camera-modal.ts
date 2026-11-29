@@ -19,11 +19,6 @@ export class OcrCameraModal extends Modal {
   onOpen(): void {
     this.closed = false;
     this.modalEl.addClass("ab-cam-modal");
-    // Hide Obsidian's native modal close button (on mobile it can live on modalEl or modal-container)
-    const root = this.containerEl ?? this.modalEl;
-    for (const el of Array.from(root.querySelectorAll<HTMLElement>(".modal-close-button, .modal-header"))) {
-      el.style.setProperty("display", "none", "important");
-    }
     const { contentEl } = this;
     contentEl.empty();
     contentEl.addClass("ab-cam-content");
@@ -39,20 +34,11 @@ export class OcrCameraModal extends Modal {
     // Status message (shown while camera warms up or if camera unavailable)
     const statusEl = contentEl.createDiv({ cls: "ab-cam-status", text: "カメラを起動中…" });
 
-    // Top bar: book title pill + close button
+    // Top bar: book title pill (uses Obsidian's native modal close button)
     const topBar = contentEl.createDiv({ cls: "ab-cam-topbar" });
     if (this.options.bookTitle) {
       topBar.createDiv({ cls: "ab-cam-book-pill", text: this.options.bookTitle });
-    } else {
-      topBar.createDiv();
     }
-    const closeBtn = topBar.createEl("button", {
-      type: "button",
-      cls: "ab-cam-close-btn",
-      attr: { "aria-label": "閉じる" },
-    });
-    setIcon(closeBtn, "x");
-    closeBtn.addEventListener("click", () => this.close());
 
     // Hidden file input for existing photo library picker
     const fileInput = contentEl.createEl("input", {

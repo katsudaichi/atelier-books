@@ -2632,10 +2632,16 @@
   overflow: hidden !important;
 }
 
-.modal.ab-cam-modal .modal-header,
+.modal.ab-cam-modal .modal-header {
+  display: none !important;
+}
+
 .modal.ab-cam-modal .modal-close-button,
 .modal-container:has(.ab-cam-modal) .modal-close-button {
-  display: none !important;
+  top: calc(env(safe-area-inset-top, 12px) + 12px) !important;
+  right: 16px !important;
+  z-index: 20 !important;
+  color: #fff !important;
 }
 
 .ab-cam-content {

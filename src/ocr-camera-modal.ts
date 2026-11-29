@@ -19,44 +19,31 @@ export class OcrCameraModal extends Modal {
   onOpen(): void {
     this.closed = false;
     this.modalEl.addClass("ab-cam-modal");
-    const alignCloseBtn = () => {
-      const root = this.containerEl ?? this.modalEl;
-      for (const el of Array.from(root.querySelectorAll<HTMLElement>(".modal-close-button"))) {
-        const y = "calc(max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px), 54px) + 10px)";
-        el.style.setProperty("position", "fixed", "important");
-        el.style.setProperty("top", y, "important");
-        el.style.setProperty("inset-block-start", y, "important");
-        el.style.setProperty("right", "16px", "important");
-        el.style.setProperty("inset-inline-end", "16px", "important");
-        el.style.setProperty("z-index", "30", "important");
-        el.style.setProperty("color", "#fff", "important");
-      }
-    };
-    alignCloseBtn();
-    window.requestAnimationFrame(alignCloseBtn);
     const { contentEl } = this;
     contentEl.empty();
     contentEl.addClass("ab-cam-content");
 
-    // Live camera video element
-    const video = contentEl.createEl("video", { cls: "ab-cam-video" });
+    // Standard 68px popup header (same as OCR selection & Canvas picker modals; native × sits on the right)
+    const header = contentEl.createDiv({ cls: "ab-ocr-header" });
+    header.createDiv({
+      cls: "ab-cam-header-title",
+      text: this.options.bookTitle || "ページをスキャン",
+    });
+
+    // Camera viewfinder stage filling the popup body
+    const stage = contentEl.createDiv({ cls: "ab-cam-stage" });
+
+    const video = stage.createEl("video", { cls: "ab-cam-video" });
     video.muted = true;
     video.playsInline = true;
     video.autoplay = true;
     video.setAttribute("playsinline", "true");
     this.videoEl = video;
 
-    // Status message (shown while camera warms up or if camera unavailable)
-    const statusEl = contentEl.createDiv({ cls: "ab-cam-status", text: "カメラを起動中…" });
-
-    // Top bar: book title pill (uses Obsidian's native modal close button)
-    const topBar = contentEl.createDiv({ cls: "ab-cam-topbar" });
-    if (this.options.bookTitle) {
-      topBar.createDiv({ cls: "ab-cam-book-pill", text: this.options.bookTitle });
-    }
+    const statusEl = stage.createDiv({ cls: "ab-cam-status", text: "カメラを起動中…" });
 
     // Hidden file input for existing photo library picker
-    const fileInput = contentEl.createEl("input", {
+    const fileInput = stage.createEl("input", {
       type: "file",
       attr: { accept: "image/*" },
       cls: "ab-cam-file-input",
@@ -71,8 +58,8 @@ export class OcrCameraModal extends Modal {
     });
     this.fileInputEl = fileInput;
 
-    // Bottom bar: [Photo Library]   [Shutter]   [Spacer]
-    const bottomBar = contentEl.createDiv({ cls: "ab-cam-bottombar" });
+    // Bottom bar inside viewfinder: [Photo Library]   [Shutter]   [Spacer]
+    const bottomBar = stage.createDiv({ cls: "ab-cam-bottombar" });
 
     const galleryBtn = bottomBar.createEl("button", {
       type: "button",

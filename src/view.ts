@@ -57,14 +57,19 @@ function confirmDeleteModal(
     let settled = false;
     const modal = new (class extends Modal {
       onOpen(): void {
+        this.modalEl.addClass("mod-confirmation");
         this.titleEl.setText(title);
-        this.contentEl.createEl("p", { text: message, cls: "ab-confirm-msg" });
-        const footer = this.contentEl.createDiv({ cls: "ab-modal-footer" });
-        const cancelBtn = footer.createEl("button", { type: "button", text: "キャンセル" });
+        this.contentEl.createEl("p", { text: message });
+        const footer = this.contentEl.createDiv({ cls: "modal-button-container" });
         const okBtn = footer.createEl("button", {
           type: "button",
-          text: "削除する",
+          text: "削除",
           cls: "mod-warning",
+        });
+        const cancelBtn = footer.createEl("button", {
+          type: "button",
+          text: "キャンセル",
+          cls: "mod-cancel",
         });
         cancelBtn.addEventListener("click", () => {
           settled = true;

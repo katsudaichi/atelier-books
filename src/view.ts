@@ -1017,6 +1017,9 @@ export class AtelierBooksView extends ItemView {
     };
 
     filtered.sort((a, b) => {
+      if (a.meta.pinned !== b.meta.pinned) {
+        return a.meta.pinned ? -1 : 1;
+      }
       switch (this.shelfSort) {
         case "newest":
           return b.createdAt - a.createdAt;
@@ -1161,6 +1164,14 @@ export class AtelierBooksView extends ItemView {
         this.renderFallbackCover(coverBox, book);
       }
 
+      if (book.meta.pinned) {
+        const pinBadge = coverBox.createDiv({
+          cls: "ab-cover-pin-badge",
+          attr: { "aria-label": "ピン留め中" },
+        });
+        setIcon(pinBadge, "pin");
+      }
+
       card.addEventListener("click", () => void this.openBook(book.id));
     }
 
@@ -1213,6 +1224,28 @@ export class AtelierBooksView extends ItemView {
     backBtn.addEventListener("click", () => void this.openBook(null));
 
     const navRight = nav.createDiv({ cls: "ab-nav-actions" });
+
+    const pinBtn = navRight.createEl("button", {
+      cls: `clickable-icon ab-pin-toggle${book.meta.pinned ? " is-active" : ""}`,
+      attr: {
+        "aria-label": book.meta.pinned
+          ? "ピン留め中（タップで解除）"
+          : "本棚の先頭にピン留め",
+      },
+    });
+    setIcon(pinBtn, "pin");
+    pinBtn.addEventListener("click", async () => {
+      const nextPinned = !Boolean(book.meta.pinned);
+      book.meta.pinned = nextPinned;
+      pinBtn.toggleClass("is-active", nextPinned);
+      pinBtn.setAttribute(
+        "aria-label",
+        nextPinned ? "ピン留め中（タップで解除）" : "本棚の先頭にピン留め"
+      );
+      this.markSelfMutation();
+      await this.repo.updateBookMeta(book, { pinned: nextPinned });
+      new Notice(nextPinned ? "本棚の先頭にピン留めしました" : "ピン留めを解除しました");
+    });
 
     const scanBtn = navRight.createEl("button", {
       cls: "clickable-icon",

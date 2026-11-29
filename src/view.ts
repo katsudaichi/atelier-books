@@ -960,30 +960,60 @@ export class AtelierBooksView extends ItemView {
         },
         onDetected: async (isbn) => {
           closeShelfScanner();
-          new Notice("書籍情報を取得中…");
-          const res = await lookupBookByIsbn(isbn);
-          const title = res?.title?.trim() || `ISBN ${isbn}`;
-          this.markSelfMutation();
-          const created = await this.repo.createBook({
-            title,
-            author: res?.author ?? "",
-            publisher: res?.publisher ?? "",
-            publishedYear: res?.publishedYear ?? null,
-            pageCount: res?.pageCount ?? null,
-            isbn: res?.isbn ?? isbn,
-            cover: "",
-            toc: res?.toc ?? "",
-            tags: [],
-            pinned: false,
-          });
-          if (res?.cover) {
-            const localCover = await this.repo.downloadAndStoreCompressedCover(created, res.cover);
-            await this.repo.updateBookMeta(created, { cover: localCover });
-          }
-          new Notice(`「${title}」を本棚に追加しました`);
           this.shelfScrollTop = 0;
           this.contentEl.scrollTop = 0;
-          await this.render();
+
+          // Immediately insert a book-shaped loading placeholder card at the top of the shelf
+          let placeholderCard: HTMLElement | null = null;
+          const shelfGrid = container.querySelector<HTMLElement>(".ab-shelf-grid");
+          if (shelfGrid) {
+            const firstCard = shelfGrid.querySelector<HTMLElement>(".ab-book");
+            const refH = firstCard ? parseFloat(firstCard.style.height) || firstCard.getBoundingClientRect().height : 150;
+            const cardH = Math.max(110, Math.round(refH));
+            const cardW = Math.round(cardH * (2 / 3));
+
+            placeholderCard = document.createElement("div");
+            placeholderCard.className = "ab-book is-loading-placeholder";
+            placeholderCard.style.width = `${cardW}px`;
+            placeholderCard.style.height = `${cardH}px`;
+            const coverBox = placeholderCard.createDiv({ cls: "ab-cover is-loading-card" });
+            coverBox.createDiv({ cls: "ab-loading-card-label", text: "取得中…" });
+            const bar = coverBox.createDiv({ cls: "ab-loading-bar" });
+            bar.createDiv({ cls: "ab-loading-bar-fill" });
+            coverBox.createDiv({ cls: "ab-loading-card-isbn", text: isbn });
+
+            shelfGrid.prepend(placeholderCard);
+          }
+
+          try {
+            const res = await lookupBookByIsbn(isbn);
+            const title = res?.title?.trim() || `ISBN ${isbn}`;
+            this.markSelfMutation();
+            const created = await this.repo.createBook({
+              title,
+              author: res?.author ?? "",
+              publisher: res?.publisher ?? "",
+              publishedYear: res?.publishedYear ?? null,
+              pageCount: res?.pageCount ?? null,
+              isbn: res?.isbn ?? isbn,
+              cover: "",
+              toc: res?.toc ?? "",
+              tags: [],
+              pinned: false,
+            });
+            if (res?.cover) {
+              const localCover = await this.repo.downloadAndStoreCompressedCover(created, res.cover);
+              created.meta.cover = localCover;
+              await this.repo.updateBookMeta(created, { cover: localCover });
+            }
+            new Notice(`「${title}」を本棚に追加しました`);
+            this.shelfScrollTop = 0;
+            this.contentEl.scrollTop = 0;
+            await this.render();
+          } catch {
+            placeholderCard?.remove();
+            new Notice("書籍情報の取得に失敗しました");
+          }
         },
       });
     });
@@ -1619,19 +1649,28 @@ export class AtelierBooksView extends ItemView {
           pagesInput.value = String(res.pageCount);
           syncCjkInputWidth(pagesInput, "頁数");
         }
-        if (res.cover && (forceOverwrite || !book.meta.cover)) {
-          patch.cover = await this.repo.downloadAndStoreCompressedCover(book, res.cover);
-        }
         if (res.toc && (forceOverwrite || !book.meta.toc.trim())) {
           patch.toc = res.toc;
           tocTextarea.value = res.toc;
           if (tocAccordion.hasClass("is-open")) autoSizeToc();
         }
 
+        // 1. Update title/meta FIRST so folder rename (e.g. 無題の本 -> 実タイトル) finishes before saving cover.jpg!
         Object.assign(book.meta, patch);
         this.markSelfMutation();
         await this.repo.updateBookMeta(book, book.meta);
         this.selectedBookPath = book.id;
+
+        // 2. Now download & store compressed cover into the final renamed book folder
+        if (res.cover && (forceOverwrite || !book.meta.cover)) {
+          const localCover = await this.repo.downloadAndStoreCompressedCover(book, res.cover);
+          if (localCover) {
+            book.meta.cover = localCover;
+            this.markSelfMutation();
+            await this.repo.updateBookMeta(book, { cover: localCover });
+          }
+        }
+
         renderThumbContent();
         new Notice(
           res.toc

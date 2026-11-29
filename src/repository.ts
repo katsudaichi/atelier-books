@@ -390,6 +390,7 @@ export class BooksRepository {
         }
       }
       if (safeName && book.folder.name !== safeName) {
+        const oldFolderPath = book.folder.path;
         const parentPath = book.folder.parent?.path ?? this.getRootPath();
         const baseFolderPath = parentPath ? `${parentPath}/${safeName}` : safeName;
         let targetFolderPath = normalizePath(baseFolderPath);
@@ -401,6 +402,14 @@ export class BooksRepository {
         try {
           await this.app.fileManager.renameFile(book.folder, targetFolderPath);
           book.id = book.folder.path;
+          // Keep local cover path in sync with the renamed book folder!
+          if (book.meta.cover && book.meta.cover.startsWith(`${oldFolderPath}/`)) {
+            const nextCover = `${book.folder.path}/${book.meta.cover.slice(oldFolderPath.length + 1)}`;
+            book.meta.cover = nextCover;
+            await this.app.fileManager.processFrontMatter(book.indexFile, (fm) => {
+              fm.cover = nextCover;
+            });
+          }
         } catch {
           // ignore rename error
         }

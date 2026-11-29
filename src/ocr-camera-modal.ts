@@ -19,6 +19,11 @@ export class OcrCameraModal extends Modal {
   onOpen(): void {
     this.closed = false;
     this.modalEl.addClass("ab-cam-modal");
+    // Hide Obsidian's native modal close button (on mobile it can live on modalEl or modal-container)
+    const root = this.containerEl ?? this.modalEl;
+    for (const el of Array.from(root.querySelectorAll<HTMLElement>(".modal-close-button, .modal-header"))) {
+      el.style.setProperty("display", "none", "important");
+    }
     const { contentEl } = this;
     contentEl.empty();
     contentEl.addClass("ab-cam-content");

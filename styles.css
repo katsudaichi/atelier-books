@@ -2633,7 +2633,8 @@
 }
 
 .modal.ab-cam-modal .modal-header,
-.modal.ab-cam-modal .modal-close-button {
+.modal.ab-cam-modal .modal-close-button,
+.modal-container:has(.ab-cam-modal) .modal-close-button {
   display: none !important;
 }
 

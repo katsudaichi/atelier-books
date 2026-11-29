@@ -1,0 +1,16 @@
+# Build output (attach to GitHub Releases, do not commit)
+main.js
+
+# Dependencies
+node_modules/
+
+# Personal Obsidian plugin settings & secrets (NEVER commit!)
+data.json
+*.env
+*.key
+*service-account*.json
+
+# Local preview / dev artifacts
+preview.js
+*.log
+.DS_Store

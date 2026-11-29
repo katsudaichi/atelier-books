@@ -1,0 +1,81 @@
+import type { TFile, TFolder } from "obsidian";
+
+export type EntryType = "excerpt" | "memo";
+
+export type BookSortKey =
+  | "normal"
+  | "newest"
+  | "oldest"
+  | "tag"
+  | "author"
+  | "publisher"
+  | "updated";
+
+export type ExcerptSortKey =
+  | "normal"
+  | "newest"
+  | "oldest"
+  | "page"
+  | "dogeared"
+  | "updated";
+
+export interface AtelierBooksSettings {
+  booksRootFolder: string;
+  googleVisionApiKey: string;
+  ocrEllipsis: string;
+  memberName: string;
+  memberColor: string;
+}
+
+export const DEFAULT_SETTINGS: AtelierBooksSettings = {
+  booksRootFolder: "Books",
+  googleVisionApiKey: "",
+  ocrEllipsis: " |...| ",
+  memberName: "",
+  memberColor: "#7c6bf0",
+};
+
+export interface BookMeta {
+  title: string;
+  author: string;
+  publisher: string;
+  publishedYear: number | null;
+  pageCount: number | null;
+  isbn: string;
+  cover: string;
+  toc: string;
+  tags: string[];
+  pinned: boolean;
+  shared?: boolean;
+}
+
+export interface BookRecord {
+  id: string; // folder path
+  folder: TFolder;
+  indexFile: TFile;
+  meta: BookMeta;
+  excerptCount: number;
+  maxPage: number;
+  shelfOrder: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface ExcerptRecord {
+  id: string; // file path
+  file: TFile;
+  bookPath: string;
+  entryType: EntryType;
+  text: string;
+  page: string;
+  pageNumber: number | null;
+  chapter: string;
+  dogEared: boolean;
+  tags: string[];
+  by?: string;
+  byColor?: string;
+  linkedTargets: string[];
+  order: number | null;
+  createdAt: number;
+  updatedAt: number;
+}

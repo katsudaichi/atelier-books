@@ -1,0 +1,706 @@
+import { requestUrl } from "obsidian";
+
+export type WritingMode = "vertical" | "horizontal";
+
+export interface OcrGlyph {
+  index: number;
+  text: string;
+  lineIndex: number;
+}
+
+export interface OcrLine {
+  lineIndex: number;
+  glyphs: OcrGlyph[];
+  text: string;
+  indentChars: number;
+}
+
+export interface OcrRawData {
+  pageW: number;
+  pageH: number;
+  bodySize: number;
+  glyphs: RawGlyph[];
+}
+
+export interface OcrPageResult {
+  writingMode: WritingMode;
+  skewDegrees: number;
+  detectedPageNumber: string;
+  lines: OcrLine[];
+  glyphs: OcrGlyph[];
+  raw: OcrRawData;
+}
+
+interface RawVertex {
+  x?: number;
+  y?: number;
+}
+
+interface RawSymbol {
+  text?: string;
+  boundingBox?: { vertices?: RawVertex[] };
+}
+
+interface RawWord {
+  symbols?: RawSymbol[];
+}
+
+interface RawParagraph {
+  words?: RawWord[];
+}
+
+interface RawBlock {
+  paragraphs?: RawParagraph[];
+}
+
+interface RawPage {
+  width?: number;
+  height?: number;
+  blocks?: RawBlock[];
+}
+
+interface RawGlyph {
+  text: string;
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+  paraId: number;
+  wordId: number;
+}
+
+interface ServiceAccountJson {
+  type?: string;
+  client_email?: string;
+  private_key?: string;
+  token_uri?: string;
+}
+
+const MAX_IMAGE_DIM = 1600;
+const JPEG_QUALITY = 0.84;
+
+let cachedBearerToken: { token: string; expiresAt: number; email: string } | null = null;
+
+function base64UrlEncode(data: Uint8Array | string): string {
+  const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function pemToArrayBuffer(pem: string): ArrayBuffer {
+  const cleaned = pem
+    .replace(/-----BEGIN PRIVATE KEY-----/g, "")
+    .replace(/-----END PRIVATE KEY-----/g, "")
+    .replace(/\s+/g, "");
+  const bin = atob(cleaned);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
+
+async function getBearerTokenFromServiceAccount(sa: ServiceAccountJson): Promise<string> {
+  const email = sa.client_email?.trim();
+  const privateKeyPem = sa.private_key?.trim();
+  const tokenUri = sa.token_uri?.trim() || "https://oauth2.googleapis.com/token";
+  if (!email || !privateKeyPem) {
+    throw new Error("サービスアカウントJSONに client_email / private_key が含まれていません");
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (
+    cachedBearerToken &&
+    cachedBearerToken.email === email &&
+    cachedBearerToken.expiresAt > nowSec + 60
+  ) {
+    return cachedBearerToken.token;
+  }
+
+  const header = base64UrlEncode(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claim = base64UrlEncode(
+    JSON.stringify({
+      iss: email,
+      scope: "https://www.googleapis.com/auth/cloud-vision",
+      aud: tokenUri,
+      iat: nowSec,
+      exp: nowSec + 3600,
+    })
+  );
+  const signingInput = `${header}.${claim}`;
+
+  const cryptoKey = await crypto.subtle.importKey(
+    "pkcs8",
+    pemToArrayBuffer(privateKeyPem),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const sigBuf = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    cryptoKey,
+    new TextEncoder().encode(signingInput)
+  );
+  const jwt = `${signingInput}.${base64UrlEncode(new Uint8Array(sigBuf))}`;
+
+  const tokenRes = await requestUrl({
+    url: tokenUri,
+    method: "POST",
+    contentType: "application/x-www-form-urlencoded",
+    body: `grant_type=${encodeURIComponent("urn:ietf:params:oauth:grant-type:jwt-bearer")}&assertion=${encodeURIComponent(jwt)}`,
+  });
+
+  if (tokenRes.status >= 400 || !tokenRes.json?.access_token) {
+    const msg = tokenRes.json?.error_description || tokenRes.json?.error || `HTTP ${tokenRes.status}`;
+    throw new Error(`Google認証エラー: ${msg}`);
+  }
+
+  const token: string = tokenRes.json.access_token;
+  const expiresIn: number = Number(tokenRes.json.expires_in) || 3500;
+  cachedBearerToken = { token, expiresAt: nowSec + expiresIn, email };
+  return token;
+}
+
+function median(nums: number[]): number {
+  const valid = nums.filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
+  if (valid.length === 0) return 0;
+  const mid = Math.floor(valid.length / 2);
+  return valid.length % 2 === 0 ? (valid[mid - 1] + valid[mid]) / 2 : valid[mid];
+}
+
+function normalizeKanjiPageNumber(raw: string): string | null {
+  const trimmed = raw.trim().replace(/^[pP頁.\s\-–—]+|[pP頁.\s\-–—]+$/g, "");
+  if (!trimmed) return null;
+  const fullToHalf = trimmed.replace(/[０-９]/g, (ch) =>
+    String.fromCharCode(ch.charCodeAt(0) - 0xfee0)
+  );
+  if (/^\d{1,4}$/.test(fullToHalf)) {
+    const n = Number.parseInt(fullToHalf, 10);
+    if (n >= 1 && n <= 2500) return String(n);
+  }
+  const kanjiMap: Record<string, string> = {
+    "〇": "0", "零": "0", "一": "1", "二": "2", "三": "3",
+    "四": "4", "五": "5", "六": "6", "七": "7", "八": "8", "九": "9",
+  };
+  if (/^[〇零一二三四五六七八九]{1,4}$/.test(trimmed)) {
+    const digits = Array.from(trimmed).map((c) => kanjiMap[c]).join("");
+    const n = Number.parseInt(digits, 10);
+    if (n >= 1 && n <= 2500) return String(n);
+  }
+  return null;
+}
+
+async function prepareImageBase64(file: File): Promise<{ base64: string; width: number; height: number }> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("画像の読み込みに失敗しました"));
+      el.src = url;
+    });
+
+    const scale = Math.min(1, MAX_IMAGE_DIM / Math.max(img.naturalWidth, img.naturalHeight));
+    const width = Math.max(1, Math.round(img.naturalWidth * scale));
+    const height = Math.max(1, Math.round(img.naturalHeight * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas context unavailable");
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const dataUrl = canvas.toDataURL("image/jpeg", JPEG_QUALITY);
+    const base64 = dataUrl.split(",")[1] ?? "";
+    return { base64, width, height };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function getBBox(vertices?: RawVertex[]): { cx: number; cy: number; w: number; h: number } | null {
+  if (!vertices || vertices.length < 2) return null;
+  const xs = vertices.map((v) => v.x ?? 0);
+  const ys = vertices.map((v) => v.y ?? 0);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  const w = Math.max(1, maxX - minX);
+  const h = Math.max(1, maxY - minY);
+  return { cx: (minX + maxX) / 2, cy: (minY + maxY) / 2, w, h };
+}
+
+/** Robust writing mode detection modeled after Atelier's proven multi-signal classifier */
+function detectWritingMode(glyphs: RawGlyph[], bodySize: number): WritingMode {
+  if (glyphs.length < 4) return "vertical";
+
+  const maxStep = bodySize * 2.4;
+  let hStepVotes = 0;
+  let vStepVotes = 0;
+
+  // Signal 1: Consecutive symbol traversal inside same paragraph
+  for (let i = 0; i < glyphs.length - 1; i++) {
+    const a = glyphs[i];
+    const b = glyphs[i + 1];
+    if (a.paraId !== b.paraId) continue;
+    const dx = Math.abs(b.cx - a.cx);
+    const dy = Math.abs(b.cy - a.cy);
+    if (Math.hypot(dx, dy) > maxStep) continue;
+    if (dx > dy * 1.35) hStepVotes += 1;
+    else if (dy > dx * 1.35) vStepVotes += 1;
+  }
+
+  if (hStepVotes + vStepVotes >= 6) {
+    if (vStepVotes >= hStepVotes * 1.15) return "vertical";
+    if (hStepVotes >= vStepVotes * 1.15) return "horizontal";
+  }
+
+  // Signal 2: Word bounding-box aspect ratio
+  const wordMap = new Map<number, RawGlyph[]>();
+  for (const g of glyphs) {
+    const arr = wordMap.get(g.wordId) ?? [];
+    arr.push(g);
+    wordMap.set(g.wordId, arr);
+  }
+  let hWordVotes = 0;
+  let vWordVotes = 0;
+  for (const grp of wordMap.values()) {
+    if (grp.length < 2) continue;
+    const minX = Math.min(...grp.map((g) => g.cx - g.w / 2));
+    const maxX = Math.max(...grp.map((g) => g.cx + g.w / 2));
+    const minY = Math.min(...grp.map((g) => g.cy - g.h / 2));
+    const maxY = Math.max(...grp.map((g) => g.cy + g.h / 2));
+    const w = maxX - minX;
+    const h = maxY - minY;
+    if (h > w * 1.3) vWordVotes += 1;
+    else if (w > h * 1.3) hWordVotes += 1;
+  }
+
+  return vWordVotes >= hWordVotes ? "vertical" : "horizontal";
+}
+
+/** Estimate exact tilt angle from consecutive adjacent glyph steps along the detected reading axis */
+function estimateSkewRad(glyphs: RawGlyph[], mode: WritingMode, bodySize: number): number {
+  const maxStep = bodySize * 2.2;
+  const angles: number[] = [];
+
+  for (let i = 0; i < glyphs.length - 1; i++) {
+    const a = glyphs[i];
+    const b = glyphs[i + 1];
+    if (a.paraId !== b.paraId) continue;
+    const dx = b.cx - a.cx;
+    const dy = b.cy - a.cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist < bodySize * 0.45 || dist > maxStep) continue;
+
+    if (mode === "vertical") {
+      // Downward vector: dy > 0, ideal angle = +PI/2
+      if (dy > 0 && Math.abs(dx) < dy * 0.45) {
+        angles.push(Math.atan2(dy, dx) - Math.PI / 2);
+      }
+    } else {
+      // Rightward vector: dx > 0, ideal angle = 0
+      if (dx > 0 && Math.abs(dy) < dx * 0.45) {
+        angles.push(Math.atan2(dy, dx));
+      }
+    }
+  }
+
+  if (angles.length < 4) return 0;
+  const raw = median(angles);
+  const maxRad = (20 * Math.PI) / 180;
+  return Math.max(-maxRad, Math.min(maxRad, raw));
+}
+
+/** Reconstruct clean flat lines for a given writing mode (also callable when user manually toggles mode!) */
+export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPageResult {
+  const { pageW, pageH, bodySize, glyphs } = raw;
+  const skewRad = estimateSkewRad(glyphs, mode, bodySize);
+
+  const cos = Math.cos(-skewRad);
+  const sin = Math.sin(-skewRad);
+  const ox = pageW / 2;
+  const oy = pageH / 2;
+
+  const deskewedRaw = glyphs.map((g) => {
+    const dx = g.cx - ox;
+    const dy = g.cy - oy;
+    return {
+      ...g,
+      cx: ox + dx * cos - dy * sin,
+      cy: oy + dx * sin + dy * cos,
+    };
+  });
+
+  // Deduplicate overlapping glyphs (Vision API occasionally emits duplicate symbols at nearly identical coordinates)
+  const deskewed: RawGlyph[] = [];
+  for (const g of deskewedRaw) {
+    const dup = deskewed.some(
+      (existing) =>
+        Math.hypot(existing.cx - g.cx, existing.cy - g.cy) < bodySize * 0.42
+    );
+    if (!dup) deskewed.push(g);
+  }
+
+  // 1. Detect margin page number (nombre) relative to the PRINTED TEXT bounding box
+  const pageNumGlyphSet = new Set<RawGlyph>();
+  let detectedPageNumber = "";
+
+  const allXs = deskewed.map((g) => g.cx);
+  const allYs = deskewed.map((g) => g.cy);
+  const textMinX = Math.min(...allXs);
+  const textMaxX = Math.max(...allXs);
+  const textMinY = Math.min(...allYs);
+  const textMaxY = Math.max(...allYs);
+  const textW = Math.max(1, textMaxX - textMinX);
+  const textH = Math.max(1, textMaxY - textMinY);
+
+  const edgeGlyphs = deskewed.filter(
+    (g) =>
+      g.cy < textMinY + Math.max(bodySize * 3.5, textH * 0.12) ||
+      g.cy > textMaxY - Math.max(bodySize * 3.5, textH * 0.12) ||
+      g.cx < textMinX + Math.max(bodySize * 2.5, textW * 0.08) ||
+      g.cx > textMaxX - Math.max(bodySize * 2.5, textW * 0.08)
+  );
+
+  // Group nearby edge glyphs into tight 2D connected components (respecting digit spacing, never merging distant blocks)
+  const visited = new Set<RawGlyph>();
+  const edgeComponents: RawGlyph[][] = [];
+  const proximity = bodySize * 1.45;
+
+  for (const seed of edgeGlyphs) {
+    if (visited.has(seed)) continue;
+    const comp: RawGlyph[] = [];
+    const queue: RawGlyph[] = [seed];
+    visited.add(seed);
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      comp.push(cur);
+      for (const cand of edgeGlyphs) {
+        if (visited.has(cand)) continue;
+        if (Math.hypot(cand.cx - cur.cx, cand.cy - cur.cy) <= proximity) {
+          visited.add(cand);
+          queue.push(cand);
+        }
+      }
+    }
+    edgeComponents.push(comp);
+  }
+
+  // Score candidate page-number components: prefer isolated 1-4 digit groups at outer top/bottom corners
+  let bestPageScore = -1;
+  let bestPageComp: RawGlyph[] | null = null;
+  let bestPageNum = "";
+
+  for (const comp of edgeComponents) {
+    if (comp.length === 0 || comp.length > 5) continue;
+    const minX = Math.min(...comp.map((g) => g.cx));
+    const maxX = Math.max(...comp.map((g) => g.cx));
+    const minY = Math.min(...comp.map((g) => g.cy));
+    const maxY = Math.max(...comp.map((g) => g.cy));
+    const spanX = maxX - minX;
+    const spanY = maxY - minY;
+    const avgY = (minY + maxY) / 2;
+
+    // Sort horizontal numbers strictly LEFT-to-RIGHT, vertical numbers strictly TOP-to-BOTTOM
+    const ordered = [...comp].sort((a, b) =>
+      spanX >= spanY ? a.cx - b.cx : a.cy - b.cy
+    );
+    const text = ordered.map((g) => g.text).join("");
+    const maybePage = normalizeKanjiPageNumber(text);
+
+    // Strip isolated pure-digit noise at outer edges even if >2500 (never leak into body text!)
+    const isIsolated = !deskewed.some(
+      (g) =>
+        !comp.includes(g) &&
+        comp.some((cg) => Math.hypot(g.cx - cg.cx, g.cy - cg.cy) < bodySize * 1.5)
+    );
+    if (!isIsolated) continue;
+
+    if (!maybePage) {
+      if (/^[0-9０-９]{1,5}$/.test(text)) {
+        for (const g of comp) pageNumGlyphSet.add(g);
+      }
+      continue;
+    }
+
+    const isTopOrBottom =
+      avgY < textMinY + textH * 0.16 || avgY > textMaxY - textH * 0.16;
+    const score = (isTopOrBottom ? 10 : 2) + (comp.length <= 4 ? 3 : 0);
+    if (score > bestPageScore) {
+      bestPageScore = score;
+      bestPageComp = comp;
+      bestPageNum = maybePage;
+    }
+  }
+
+  if (bestPageComp && bestPageNum) {
+    detectedPageNumber = bestPageNum;
+    for (const g of bestPageComp) pageNumGlyphSet.add(g);
+  }
+
+  // Filter tiny furigana/ruby while preserving punctuation (and exclude detected page number glyphs)
+  const minRubyThreshold = bodySize * 0.56;
+  const punctRe = /^[。、.,「」『』（）()・ー―…！？!?：:；;'"’”\-–—]$/;
+  const mainGlyphs = deskewed.filter((g) => {
+    if (pageNumGlyphSet.has(g)) return false;
+    if (punctRe.test(g.text)) return true;
+    return Math.max(g.w, g.h) >= minRubyThreshold;
+  });
+
+  // Cluster into lines preserving book line breaks
+  const lineTol = bodySize * 0.54;
+  type Cluster = { axisMean: number; items: typeof mainGlyphs };
+  const clusters: Cluster[] = [];
+
+  const sortedForCluster = [...mainGlyphs].sort((a, b) =>
+    mode === "vertical" ? b.cx - a.cx || a.cy - b.cy : a.cy - b.cy || a.cx - b.cx
+  );
+
+  for (const g of sortedForCluster) {
+    const axisVal = mode === "vertical" ? g.cx : g.cy;
+    let best: Cluster | null = null;
+    let bestDist = Infinity;
+    for (const c of clusters) {
+      const d = Math.abs(axisVal - c.axisMean);
+      if (d <= lineTol && d < bestDist) {
+        best = c;
+        bestDist = d;
+      }
+    }
+    if (best) {
+      best.items.push(g);
+      best.axisMean =
+        best.items.reduce((sum, item) => sum + (mode === "vertical" ? item.cx : item.cy), 0) /
+        best.items.length;
+    } else {
+      clusters.push({ axisMean: axisVal, items: [g] });
+    }
+  }
+
+  // Sort clusters in authentic reading order
+  clusters.sort((a, b) => (mode === "vertical" ? b.axisMean - a.axisMean : a.axisMean - b.axisMean));
+
+  for (const c of clusters) {
+    if (mode === "vertical") {
+      // Top-to-bottom, with left-to-right tiebreak for side-by-side tate-chu-yoko digits
+      c.items.sort((a, b) =>
+        Math.abs(a.cy - b.cy) < bodySize * 0.35 ? a.cx - b.cx : a.cy - b.cy
+      );
+    } else {
+      c.items.sort((a, b) => a.cx - b.cx);
+    }
+  }
+
+  // Split a cluster if a separate paragraph/heading sits in the same column with a clear gap (e.g. bold section heading above body text)
+  const splitClusters: Cluster[] = [];
+  for (const c of clusters) {
+    if (c.items.length < 2) {
+      splitClusters.push(c);
+      continue;
+    }
+    let curGroup: typeof mainGlyphs = [c.items[0]];
+    for (let i = 1; i < c.items.length; i++) {
+      const prev = c.items[i - 1];
+      const cur = c.items[i];
+      const alongGap = mode === "vertical" ? cur.cy - prev.cy : cur.cx - prev.cx;
+      if (cur.paraId !== prev.paraId && alongGap > bodySize * 1.55) {
+        splitClusters.push({ axisMean: c.axisMean, items: curGroup });
+        curGroup = [cur];
+      } else {
+        curGroup.push(cur);
+      }
+    }
+    splitClusters.push({ axisMean: c.axisMean, items: curGroup });
+  }
+
+  const bodyClusters = splitClusters;
+
+  // Split clusters into page groups whenever there is a wide book-spine gap (> 2.8 * bodySize)
+  // so 2-page spreads compute independent, clean indentation baselines per page!
+  const pageGroupOfLine: number[] = [];
+  let currentPageGroup = 0;
+  for (let i = 0; i < bodyClusters.length; i++) {
+    if (i > 0) {
+      const gap = Math.abs(bodyClusters[i].axisMean - bodyClusters[i - 1].axisMean);
+      if (gap > bodySize * 2.8) {
+        currentPageGroup += 1;
+      }
+    }
+    pageGroupOfLine.push(currentPageGroup);
+  }
+
+  const getClusterStart = (c: Cluster): number => {
+    const first = c.items[0];
+    if (!first) return 0;
+    return mode === "vertical" ? first.cy - first.h / 2 : first.cx - first.w / 2;
+  };
+
+  // Compute local baseline per line from nearby lines in the same page group
+  const localBaselines: number[] = bodyClusters.map((_, idx) => {
+    const grp = pageGroupOfLine[idx];
+    const nearbyStarts: number[] = [];
+    for (let j = Math.max(0, idx - 3); j <= Math.min(bodyClusters.length - 1, idx + 3); j++) {
+      if (pageGroupOfLine[j] !== grp) continue;
+      if (bodyClusters[j].items.length < 4) continue;
+      nearbyStarts.push(getClusterStart(bodyClusters[j]));
+    }
+    if (nearbyStarts.length === 0) {
+      for (let j = 0; j < bodyClusters.length; j++) {
+        if (pageGroupOfLine[j] === grp && bodyClusters[j].items.length > 0) {
+          nearbyStarts.push(getClusterStart(bodyClusters[j]));
+        }
+      }
+    }
+    nearbyStarts.sort((a, b) => a - b);
+    if (nearbyStarts.length === 0) return 0;
+    return nearbyStarts[Math.floor(nearbyStarts.length * 0.2)];
+  });
+
+  const lines: OcrLine[] = [];
+  const flatGlyphs: OcrGlyph[] = [];
+  let globalIdx = 0;
+
+  bodyClusters.forEach((c, lineIndex) => {
+    const lineGlyphs: OcrGlyph[] = [];
+    for (const g of c.items) {
+      const glyph: OcrGlyph = {
+        index: globalIdx++,
+        text: g.text,
+        lineIndex,
+      };
+      lineGlyphs.push(glyph);
+      flatGlyphs.push(glyph);
+    }
+    const startPos = getClusterStart(c);
+    const baseStart = localBaselines[lineIndex] ?? startPos;
+    const rawIndent = (startPos - baseStart) / Math.max(bodySize, 1);
+    const indentChars =
+      rawIndent >= 0.75 ? Math.min(4, Math.round(rawIndent)) : 0;
+
+    lines.push({
+      lineIndex,
+      glyphs: lineGlyphs,
+      text: lineGlyphs.map((g) => g.text).join(""),
+      indentChars,
+    });
+  });
+
+  return {
+    writingMode: mode,
+    skewDegrees: Math.round(((skewRad * 180) / Math.PI) * 10) / 10,
+    detectedPageNumber,
+    lines,
+    glyphs: flatGlyphs,
+    raw,
+  };
+}
+
+export async function scanBookPageWithVision(
+  file: File,
+  apiKey: string
+): Promise<OcrPageResult> {
+  const key = apiKey.trim();
+  if (!key) {
+    throw new Error("Google Cloud Vision APIキーが未設定です（設定 → Atelier Books から入力してください）");
+  }
+
+  const { base64, width: imgW, height: imgH } = await prepareImageBase64(file);
+
+  let visionUrl = `https://vision.googleapis.com/v1/images:annotate?key=${encodeURIComponent(key)}`;
+  const headers: Record<string, string> = {};
+
+  if (key.startsWith("{")) {
+    let parsed: ServiceAccountJson;
+    try {
+      parsed = JSON.parse(key) as ServiceAccountJson;
+    } catch {
+      throw new Error("サービスアカウントJSONの形式が正しくありません");
+    }
+    const bearer = await getBearerTokenFromServiceAccount(parsed);
+    visionUrl = "https://vision.googleapis.com/v1/images:annotate";
+    headers.Authorization = `Bearer ${bearer}`;
+  }
+
+  const response = await requestUrl({
+    url: visionUrl,
+    method: "POST",
+    contentType: "application/json",
+    headers,
+    body: JSON.stringify({
+      requests: [
+        {
+          image: { content: base64 },
+          features: [{ type: "DOCUMENT_TEXT_DETECTION" }],
+          imageContext: { languageHints: ["ja", "en"] },
+        },
+      ],
+    }),
+  });
+
+  if (response.status >= 400) {
+    const msg = response.json?.error?.message || `HTTP ${response.status}`;
+    throw new Error(`Vision API エラー: ${msg}`);
+  }
+
+  const pages: RawPage[] = response.json?.responses?.[0]?.fullTextAnnotation?.pages ?? [];
+  if (pages.length === 0) {
+    return {
+      writingMode: "horizontal",
+      skewDegrees: 0,
+      detectedPageNumber: "",
+      lines: [],
+      glyphs: [],
+      raw: { pageW: imgW, pageH: imgH, bodySize: 20, glyphs: [] },
+    };
+  }
+
+  const page = pages[0];
+  const pageW = page.width || imgW;
+  const pageH = page.height || imgH;
+
+  const rawGlyphs: RawGlyph[] = [];
+  let paraCounter = 0;
+  let wordCounter = 0;
+
+  for (const block of page.blocks ?? []) {
+    for (const para of block.paragraphs ?? []) {
+      paraCounter += 1;
+      for (const word of para.words ?? []) {
+        wordCounter += 1;
+        for (const sym of word.symbols ?? []) {
+          const text = sym.text ?? "";
+          if (!text.trim()) continue;
+          const b = getBBox(sym.boundingBox?.vertices);
+          if (!b) continue;
+          rawGlyphs.push({
+            text,
+            cx: b.cx,
+            cy: b.cy,
+            w: b.w,
+            h: b.h,
+            paraId: paraCounter,
+            wordId: wordCounter,
+          });
+        }
+      }
+    }
+  }
+
+  const bodySize = median(rawGlyphs.map((g) => Math.max(g.w, g.h))) || 20;
+  const raw: OcrRawData = { pageW, pageH, bodySize, glyphs: rawGlyphs };
+  if (rawGlyphs.length === 0) {
+    return {
+      writingMode: "horizontal",
+      skewDegrees: 0,
+      detectedPageNumber: "",
+      lines: [],
+      glyphs: [],
+      raw,
+    };
+  }
+
+  const detectedMode = detectWritingMode(rawGlyphs, bodySize);
+  return reconstructPageLayout(raw, detectedMode);
+}

@@ -1,0 +1,694 @@
+import { App, TFile, TFolder, normalizePath, requestUrl } from "obsidian";
+import type { BookMeta, BookRecord, EntryType, ExcerptRecord } from "./types";
+
+function sanitizeFileName(name: string): string {
+  return name.replace(/[\\/:*?"<>|]/g, " ").replace(/\s+/g, " ").trim() || "Untitled";
+}
+
+function extractInlineTags(text: string): string[] {
+  const out = new Set<string>();
+  const re = /(?:^|[\s　])#([^\s#.,、。()（）\[\]]+)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    out.add(m[1]);
+  }
+  return [...out];
+}
+
+function extractWikilinks(text: string): string[] {
+  const out = new Set<string>();
+  const re = /(?<!!)\[\[([^\[\]|]+)(?:\|[^\]]+)?\]\]/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    out.add(m[1].trim());
+  }
+  return [...out];
+}
+
+function parseTags(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((t) => String(t).replace(/^#/, "").trim()).filter(Boolean);
+  }
+  if (typeof raw === "string") {
+    return raw
+      .split(/[,\s]+/)
+      .map((t) => t.replace(/^#/, "").trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function parseNumberOrNull(raw: unknown): number | null {
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  if (typeof raw === "string" && raw.trim()) {
+    const m = raw.match(/\d+/);
+    if (m) return Number.parseInt(m[0], 10);
+  }
+  return null;
+}
+
+function extractPageNumber(pageRef: string): number | null {
+  if (!pageRef) return null;
+  const matches = pageRef.match(/\d+/g);
+  if (!matches || matches.length === 0) return null;
+  return Math.max(...matches.map((m) => Number.parseInt(m, 10)).filter(Number.isFinite));
+}
+
+function stripFrontmatter(content: string): string {
+  if (!content.startsWith("---")) return content.trim();
+  const endIdx = content.indexOf("\n---", 3);
+  if (endIdx === -1) return content.trim();
+  return content.slice(endIdx + 4).trim();
+}
+
+function buildExcerptBaseName(page: string, text: string, entryType: EntryType): string {
+  // Strip Markdown formatting & embeds to get clean leading 5 characters
+  const plain = text
+    .replace(/!\[\[[^\]]+\]\]/g, "")
+    .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
+    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || a)
+    .replace(/[#*_~`>=\-]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const chars = Array.from(plain);
+  const head =
+    chars.length > 5
+      ? `${chars.slice(0, 5).join("")}…`
+      : chars.length > 0
+      ? chars.join("")
+      : entryType === "memo"
+      ? "メモ"
+      : "抜書き";
+
+  const cleanPage = page.trim().replace(/^[pP]\.?\s*/, "");
+  const raw = cleanPage ? `p.${cleanPage} ${head}` : head;
+  return sanitizeFileName(raw) || (entryType === "memo" ? "メモ" : "抜書き");
+}
+
+function formatTimestamp(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return (
+    `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-` +
+    `${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
+  );
+}
+
+function yamlString(value: string): string {
+  return JSON.stringify(value);
+}
+
+export class BooksRepository {
+  private pendingShelfOrders = new Map<string, number>();
+
+  constructor(private app: App, private getRootFolder: () => string) {}
+
+  getRootPath(): string {
+    return normalizePath(this.getRootFolder().trim() || "Books");
+  }
+
+  async ensureRootFolder(): Promise<TFolder> {
+    const rootPath = this.getRootPath();
+    const existing = this.app.vault.getAbstractFileByPath(rootPath);
+    if (existing instanceof TFolder) return existing;
+    return await this.app.vault.createFolder(rootPath);
+  }
+
+  resolveCoverSrc(cover: string, sourcePath: string): string | null {
+    const trimmed = cover.trim();
+    if (!trimmed) return null;
+    if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("data:")) {
+      return trimmed;
+    }
+    const linkTarget = trimmed.replace(/^\[\[/, "").replace(/\]\]$/, "").split("|")[0].trim();
+    const linked = this.app.metadataCache.getFirstLinkpathDest(linkTarget, sourcePath);
+    if (linked instanceof TFile) {
+      return this.app.vault.getResourcePath(linked);
+    }
+    const direct = this.app.vault.getAbstractFileByPath(normalizePath(linkTarget));
+    if (direct instanceof TFile) {
+      return this.app.vault.getResourcePath(direct);
+    }
+    return null;
+  }
+
+  private findBookIndexFile(folder: TFolder): TFile | null {
+    const mdFiles = folder.children.filter((c): c is TFile => c instanceof TFile && c.extension === "md");
+    if (mdFiles.length === 0) return null;
+
+    // 1. Exact folder-name match (e.g., Books/思考の整理学/思考の整理学.md)
+    const sameName = mdFiles.find((f) => f.basename === folder.name);
+    if (sameName) return sameName;
+
+    // 2. Frontmatter type === "book"
+    const typed = mdFiles.find((f) => {
+      const fm = this.app.metadataCache.getFileCache(f)?.frontmatter;
+      return fm?.type === "book";
+    });
+    if (typed) return typed;
+
+    // 3. index.md or _book.md
+    const fallback = mdFiles.find((f) => f.basename.toLowerCase() === "index" || f.basename === "_book");
+    return fallback ?? null;
+  }
+
+  listBooks(): BookRecord[] {
+    const rootPath = this.getRootPath();
+    const root = this.app.vault.getAbstractFileByPath(rootPath);
+    if (!(root instanceof TFolder)) return [];
+
+    const books: BookRecord[] = [];
+    for (const child of root.children) {
+      if (!(child instanceof TFolder)) continue;
+      if (child.name.startsWith(".") || child.name.toLowerCase() === "covers") continue;
+
+      const indexFile = this.findBookIndexFile(child);
+      if (!indexFile) continue;
+
+      const fm = this.app.metadataCache.getFileCache(indexFile)?.frontmatter ?? {};
+      const meta: BookMeta = {
+        title: typeof fm.title === "string" && fm.title.trim() ? fm.title.trim() : child.name,
+        author: typeof fm.author === "string" ? fm.author.trim() : "",
+        publisher: typeof fm.publisher === "string" ? fm.publisher.trim() : "",
+        publishedYear: parseNumberOrNull(fm.published ?? fm.publishedYear),
+        pageCount: parseNumberOrNull(fm.pages ?? fm.pageCount),
+        isbn: fm.isbn ? String(fm.isbn).trim() : "",
+        cover: typeof fm.cover === "string" ? fm.cover.trim() : "",
+        toc: typeof fm.toc === "string" ? fm.toc : "",
+        tags: parseTags(fm.tags),
+        pinned: Boolean(fm.pinned),
+        shared: Boolean(fm.shared),
+      };
+
+      const excerptFiles = child.children.filter(
+        (c): c is TFile => c instanceof TFile && c.extension === "md" && c.path !== indexFile.path
+      );
+
+      let latestMtime = indexFile.stat.mtime;
+      for (const ef of excerptFiles) {
+        if (ef.stat.mtime > latestMtime) latestMtime = ef.stat.mtime;
+      }
+
+      const cachedOrder =
+        typeof fm.shelfOrder === "number" && Number.isFinite(fm.shelfOrder) ? fm.shelfOrder : null;
+      const shelfOrder = cachedOrder ?? this.pendingShelfOrders.get(indexFile.path) ?? null;
+      if (cachedOrder !== null) {
+        this.pendingShelfOrders.delete(indexFile.path);
+      }
+
+      books.push({
+        id: child.path,
+        folder: child,
+        indexFile,
+        meta,
+        excerptCount: excerptFiles.length,
+        maxPage: 0,
+        shelfOrder,
+        createdAt: indexFile.stat.ctime,
+        updatedAt: latestMtime,
+      });
+    }
+
+    return books;
+  }
+
+  async listExcerpts(book: BookRecord): Promise<ExcerptRecord[]> {
+    const mdFiles = book.folder.children.filter(
+      (c): c is TFile => c instanceof TFile && c.extension === "md" && c.path !== book.indexFile.path
+    );
+
+    const records: ExcerptRecord[] = [];
+    for (const file of mdFiles) {
+      const raw = await this.app.vault.cachedRead(file);
+      const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
+      const body = stripFrontmatter(raw);
+      const entryType: EntryType = fm.type === "memo" || fm.entryType === "memo" ? "memo" : "excerpt";
+      const page = fm.page !== undefined && fm.page !== null ? String(fm.page).trim() : "";
+      const chapter = fm.chapter !== undefined && fm.chapter !== null ? String(fm.chapter).trim() : "";
+
+      const fmTags = parseTags(fm.tags);
+      const inlineTags = extractInlineTags(body);
+      const mergedTags = [...new Set([...fmTags, ...inlineTags])];
+      const linkedTargets = extractWikilinks(body);
+      let orderVal: number | null =
+        typeof fm.order === "number" && Number.isFinite(fm.order) ? fm.order : null;
+      if (orderVal === null && raw.startsWith("---")) {
+        const endFm = raw.indexOf("\n---", 3);
+        if (endFm !== -1) {
+          const fmBlock = raw.slice(3, endFm);
+          const m = fmBlock.match(/^order:\s*(-?\d+(?:\.\d+)?)\s*$/m);
+          if (m) {
+            const parsed = Number(m[1]);
+            if (Number.isFinite(parsed)) orderVal = parsed;
+          }
+        }
+      }
+
+      records.push({
+        id: file.path,
+        file,
+        bookPath: book.id,
+        entryType,
+        text: body,
+        page,
+        pageNumber: extractPageNumber(page),
+        chapter,
+        dogEared: Boolean(fm.dogEared),
+        tags: mergedTags,
+        by: typeof fm.by === "string" && fm.by.trim() ? fm.by.trim() : undefined,
+        byColor: typeof fm.byColor === "string" && fm.byColor.trim() ? fm.byColor.trim() : undefined,
+        linkedTargets,
+        order: orderVal,
+        createdAt: file.stat.ctime,
+        updatedAt: file.stat.mtime,
+      });
+    }
+
+    return records;
+  }
+
+  async createBook(meta: BookMeta): Promise<BookRecord> {
+    await this.ensureRootFolder();
+    const safeTitle = sanitizeFileName(meta.title);
+    const folderPath = normalizePath(`${this.getRootPath()}/${safeTitle}`);
+
+    let folder = this.app.vault.getAbstractFileByPath(folderPath);
+    if (!(folder instanceof TFolder)) {
+      folder = await this.app.vault.createFolder(folderPath);
+    }
+
+    // Assign shelfOrder smaller than all existing books so newly added books appear at the top/start
+    const existingBooks = this.listBooks();
+    const minShelfOrder = existingBooks.reduce(
+      (min, b) => (b.shelfOrder !== null ? Math.min(min, b.shelfOrder) : min),
+      0
+    );
+    const nextShelfOrder = minShelfOrder - 1;
+
+    const indexPath = normalizePath(`${folderPath}/${safeTitle}.md`);
+    let indexFile = this.app.vault.getAbstractFileByPath(indexPath);
+    if (!(indexFile instanceof TFile)) {
+      const lines: string[] = [
+        "---",
+        "type: book",
+        `title: ${yamlString(meta.title.trim() || safeTitle)}`,
+        `author: ${yamlString(meta.author.trim())}`,
+        `publisher: ${yamlString(meta.publisher.trim())}`,
+        `published: ${meta.publishedYear ?? ""}`,
+        `pages: ${meta.pageCount ?? ""}`,
+        `isbn: ${yamlString(meta.isbn.trim())}`,
+        `cover: ${yamlString(meta.cover.trim())}`,
+        `pinned: ${meta.pinned ? "true" : "false"}`,
+        `shelfOrder: ${nextShelfOrder}`,
+      ];
+      if (meta.tags.length > 0) {
+        lines.push("tags:");
+        for (const t of meta.tags) {
+          lines.push(`  - ${yamlString(t)}`);
+        }
+      } else {
+        lines.push("tags: []");
+      }
+      lines.push("---", "", `# ${meta.title.trim() || safeTitle}`, "");
+      indexFile = await this.app.vault.create(indexPath, lines.join("\n"));
+      this.pendingShelfOrders.set((indexFile as TFile).path, nextShelfOrder);
+      if (meta.toc && meta.toc.trim()) {
+        await this.app.fileManager.processFrontMatter(indexFile as TFile, (fm) => {
+          fm.toc = meta.toc;
+        });
+      }
+    }
+
+    return {
+      id: folder.path,
+      folder: folder as TFolder,
+      indexFile: indexFile as TFile,
+      meta: { ...meta, title: meta.title.trim() || safeTitle },
+      excerptCount: 0,
+      maxPage: 0,
+      shelfOrder: nextShelfOrder,
+      createdAt: (indexFile as TFile).stat.ctime,
+      updatedAt: (indexFile as TFile).stat.mtime,
+    };
+  }
+
+  async updateBookMeta(book: BookRecord, patch: Partial<BookMeta>): Promise<void> {
+    await this.app.fileManager.processFrontMatter(book.indexFile, (fm) => {
+      fm.type = "book";
+      if (patch.title !== undefined) fm.title = patch.title;
+      if (patch.author !== undefined) fm.author = patch.author;
+      if (patch.publisher !== undefined) fm.publisher = patch.publisher;
+      if (patch.publishedYear !== undefined) fm.published = patch.publishedYear ?? "";
+      if (patch.pageCount !== undefined) fm.pages = patch.pageCount ?? "";
+      if (patch.isbn !== undefined) fm.isbn = patch.isbn;
+      if (patch.cover !== undefined) fm.cover = patch.cover;
+      if (patch.toc !== undefined) fm.toc = patch.toc;
+      if (patch.tags !== undefined) fm.tags = patch.tags;
+      if (patch.pinned !== undefined) fm.pinned = patch.pinned;
+      if (patch.shared !== undefined) fm.shared = patch.shared;
+    });
+
+    // Always keep the note's H1 heading, filename, and book folder in sync with the book title!
+    const nextTitle = (patch.title ?? book.meta.title).trim();
+    if (nextTitle && !nextTitle.startsWith("無題の本")) {
+      // 1. Sync first `# Heading` inside the index note body
+      try {
+        const raw = await this.app.vault.read(book.indexFile);
+        let fmPart = "";
+        let bodyPart = raw;
+        if (raw.startsWith("---")) {
+          const endIdx = raw.indexOf("\n---", 3);
+          if (endIdx !== -1) {
+            fmPart = raw.slice(0, endIdx + 4);
+            bodyPart = raw.slice(endIdx + 4);
+          }
+        }
+        const updatedBody = /^(\s*)#\s+.+$/m.test(bodyPart)
+          ? bodyPart.replace(/^(\s*)#\s+.+$/m, `$1# ${nextTitle}`)
+          : `\n\n# ${nextTitle}\n${bodyPart}`;
+        const nextRaw = `${fmPart}${updatedBody}`;
+        if (nextRaw !== raw) {
+          await this.app.vault.modify(book.indexFile, nextRaw);
+        }
+      } catch {
+        // ignore body sync error
+      }
+
+      // 2. Rename index file & folder via fileManager.renameFile (auto-updates [[wikilinks]]!)
+      const safeName = sanitizeFileName(nextTitle);
+      if (safeName && book.indexFile.basename !== safeName) {
+        let targetFilePath = normalizePath(`${book.folder.path}/${safeName}.md`);
+        let s = 2;
+        while (this.app.vault.getAbstractFileByPath(targetFilePath)) {
+          targetFilePath = normalizePath(`${book.folder.path}/${safeName} ${s}.md`);
+          s += 1;
+        }
+        try {
+          await this.app.fileManager.renameFile(book.indexFile, targetFilePath);
+        } catch {
+          // ignore rename error
+        }
+      }
+      if (safeName && book.folder.name !== safeName) {
+        const parentPath = book.folder.parent?.path ?? this.getRootPath();
+        const baseFolderPath = parentPath ? `${parentPath}/${safeName}` : safeName;
+        let targetFolderPath = normalizePath(baseFolderPath);
+        let s = 2;
+        while (this.app.vault.getAbstractFileByPath(targetFolderPath)) {
+          targetFolderPath = normalizePath(`${baseFolderPath} ${s}`);
+          s += 1;
+        }
+        try {
+          await this.app.fileManager.renameFile(book.folder, targetFolderPath);
+          book.id = book.folder.path;
+        } catch {
+          // ignore rename error
+        }
+      }
+    }
+  }
+
+  async createExcerpt(
+    book: BookRecord,
+    input: {
+      entryType: EntryType;
+      text: string;
+      page: string;
+      chapter: string;
+      tags: string[];
+      dogEared?: boolean;
+      by?: string;
+      byColor?: string;
+    }
+  ): Promise<ExcerptRecord> {
+    // Place newly created excerpt at the very top (order smaller than all existing)
+    const existingExcerpts = await this.listExcerpts(book);
+    const minOrder = existingExcerpts.reduce(
+      (min, e) => (e.order !== null ? Math.min(min, e.order) : min),
+      0
+    );
+    const nextOrder = minOrder - 1;
+
+    const baseName = buildExcerptBaseName(input.page, input.text, input.entryType);
+    let filePath = normalizePath(`${book.folder.path}/${baseName}.md`);
+    let suffix = 1;
+    while (this.app.vault.getAbstractFileByPath(filePath)) {
+      filePath = normalizePath(`${book.folder.path}/${baseName} (${suffix}).md`);
+      suffix += 1;
+    }
+    const dogEared = Boolean(input.dogEared);
+    const byName = input.by?.trim().replace(/^#+/, "") || "";
+    const byColor = input.byColor?.trim() || "";
+    const mergedInitTags = [...new Set([...input.tags, ...(byName ? [byName] : [])])];
+
+    const lines: string[] = [
+      "---",
+      `type: ${input.entryType}`,
+      `book: ${yamlString(`[[${book.indexFile.basename}]]`)}`,
+      `page: ${yamlString(input.page.trim())}`,
+      `chapter: ${yamlString(input.chapter.trim())}`,
+      `dogEared: ${dogEared ? "true" : "false"}`,
+      `order: ${nextOrder}`,
+    ];
+    if (byName) {
+      lines.push(`by: ${yamlString(byName)}`);
+      if (byColor) lines.push(`byColor: ${yamlString(byColor)}`);
+    }
+    if (mergedInitTags.length > 0) {
+      lines.push("tags:");
+      for (const t of mergedInitTags) {
+        lines.push(`  - ${yamlString(t)}`);
+      }
+    } else {
+      lines.push("tags: []");
+    }
+    lines.push("---", "", input.text.trim(), "");
+
+    const file = await this.app.vault.create(filePath, lines.join("\n"));
+    const trimmed = input.text.trim();
+    const pageStr = input.page.trim();
+    const chapterStr = input.chapter.trim();
+
+    return {
+      id: file.path,
+      file,
+      bookPath: book.id,
+      entryType: input.entryType,
+      text: trimmed,
+      page: pageStr,
+      pageNumber: extractPageNumber(pageStr),
+      chapter: chapterStr,
+      dogEared,
+      tags: [...new Set([...mergedInitTags, ...extractInlineTags(trimmed)])],
+      by: byName || undefined,
+      byColor: byColor || undefined,
+      linkedTargets: extractWikilinks(trimmed),
+      order: nextOrder,
+      createdAt: file.stat.ctime,
+      updatedAt: file.stat.mtime,
+    };
+  }
+
+  private async syncExcerptFileName(excerpt: ExcerptRecord): Promise<void> {
+    const folder = excerpt.file.parent;
+    if (!folder) return;
+    const baseName = buildExcerptBaseName(excerpt.page, excerpt.text, excerpt.entryType);
+    if (!baseName) return;
+    // Skip if already matches exact name or numbered variant (e.g. "p.24 学校はグラ… (1)")
+    if (
+      excerpt.file.basename === baseName ||
+      excerpt.file.basename.startsWith(`${baseName} (`) ||
+      excerpt.file.basename.startsWith(`${baseName} `)
+    ) {
+      return;
+    }
+    let targetPath = normalizePath(`${folder.path}/${baseName}.md`);
+    let suffix = 1;
+    while (this.app.vault.getAbstractFileByPath(targetPath)) {
+      targetPath = normalizePath(`${folder.path}/${baseName} (${suffix}).md`);
+      suffix += 1;
+    }
+    try {
+      await this.app.fileManager.renameFile(excerpt.file, targetPath);
+      excerpt.id = excerpt.file.path;
+    } catch {
+      // ignore rename error
+    }
+  }
+
+  async updateExcerptBody(excerpt: ExcerptRecord, nextBody: string): Promise<void> {
+    const raw = await this.app.vault.read(excerpt.file);
+    let frontmatterBlock = "";
+    if (raw.startsWith("---")) {
+      const endIdx = raw.indexOf("\n---", 3);
+      if (endIdx !== -1) {
+        frontmatterBlock = raw.slice(0, endIdx + 4);
+      }
+    }
+    const nextContent = frontmatterBlock
+      ? `${frontmatterBlock}\n\n${nextBody.trimEnd()}\n`
+      : `${nextBody.trimEnd()}\n`;
+    if (nextContent !== raw) {
+      await this.app.vault.modify(excerpt.file, nextContent);
+    }
+    excerpt.text = nextBody;
+    await this.syncExcerptFileName(excerpt);
+  }
+
+  async updateExcerptMeta(
+    excerpt: ExcerptRecord,
+    patch: { entryType?: EntryType; page?: string; chapter?: string; dogEared?: boolean }
+  ): Promise<void> {
+    await this.app.fileManager.processFrontMatter(excerpt.file, (fm) => {
+      if (patch.entryType !== undefined) fm.type = patch.entryType;
+      if (patch.page !== undefined) fm.page = patch.page.trim();
+      if (patch.chapter !== undefined) fm.chapter = patch.chapter.trim();
+      if (patch.dogEared !== undefined) fm.dogEared = patch.dogEared;
+    });
+    if (patch.entryType !== undefined) excerpt.entryType = patch.entryType;
+    if (patch.page !== undefined) {
+      excerpt.page = patch.page.trim();
+      excerpt.pageNumber = extractPageNumber(excerpt.page);
+      await this.syncExcerptFileName(excerpt);
+    }
+    if (patch.chapter !== undefined) excerpt.chapter = patch.chapter.trim();
+    if (patch.dogEared !== undefined) excerpt.dogEared = patch.dogEared;
+  }
+
+  async toggleDogEar(excerpt: ExcerptRecord): Promise<void> {
+    await this.app.fileManager.processFrontMatter(excerpt.file, (fm) => {
+      fm.dogEared = !Boolean(fm.dogEared);
+    });
+  }
+
+  async saveBookOrder(books: BookRecord[], orderedIds: string[]): Promise<void> {
+    const map = new Map(books.map((b) => [b.id, b]));
+    for (let i = 0; i < orderedIds.length; i++) {
+      const rec = map.get(orderedIds[i]);
+      if (!rec) continue;
+      rec.shelfOrder = i;
+      this.pendingShelfOrders.set(rec.indexFile.path, i);
+      await this.app.fileManager.processFrontMatter(rec.indexFile, (fm) => {
+        fm.shelfOrder = i;
+      });
+    }
+  }
+
+  async saveExcerptOrder(excerpts: ExcerptRecord[], orderedIds: string[]): Promise<void> {
+    const map = new Map(excerpts.map((e) => [e.id, e]));
+    for (let i = 0; i < orderedIds.length; i++) {
+      const rec = map.get(orderedIds[i]);
+      if (!rec) continue;
+      await this.app.fileManager.processFrontMatter(rec.file, (fm) => {
+        fm.order = i;
+      });
+    }
+  }
+
+  async saveBookCoverBlob(book: BookRecord, blob: Blob): Promise<string> {
+    const stamp = formatTimestamp(new Date());
+    const imgDir = normalizePath(`${book.folder.path}/images`);
+    const existingDir = this.app.vault.getAbstractFileByPath(imgDir);
+    if (!(existingDir instanceof TFolder)) {
+      await this.app.vault.createFolder(imgDir);
+    }
+    const imgPath = normalizePath(`${imgDir}/cover-${stamp}.jpg`);
+    const buffer = await blob.arrayBuffer();
+    await this.app.vault.createBinary(imgPath, buffer);
+    return imgPath;
+  }
+
+  /** Download a remote cover URL, resize/compress to lightweight JPEG (max 560px), and store locally in the book folder */
+  async downloadAndStoreCompressedCover(book: BookRecord, remoteUrl: string): Promise<string> {
+    if (!remoteUrl || !/^https?:\/\//i.test(remoteUrl)) return remoteUrl;
+    try {
+      const res = await requestUrl({ url: remoteUrl, method: "GET", throw: false });
+      if (res.status < 200 || res.status >= 300 || res.arrayBuffer.byteLength < 1024) {
+        return remoteUrl;
+      }
+      const ct = res.headers["content-type"] || res.headers["Content-Type"] || "image/jpeg";
+      const rawBlob = new Blob([res.arrayBuffer], { type: ct });
+      const objUrl = URL.createObjectURL(rawBlob);
+      try {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error("image load failed"));
+          el.src = objUrl;
+        });
+        const maxEdge = 560;
+        const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth, img.naturalHeight));
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return await this.saveBookCoverBlob(book, rawBlob);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        const compressed = await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob(
+            (b) => (b ? resolve(b) : reject(new Error("toBlob failed"))),
+            "image/jpeg",
+            0.8
+          );
+        });
+        return await this.saveBookCoverBlob(book, compressed);
+      } finally {
+        URL.revokeObjectURL(objUrl);
+      }
+    } catch {
+      return remoteUrl;
+    }
+  }
+
+  async saveAttachedImage(book: BookRecord, file: File): Promise<string> {
+    const ext = file.name.split(".").pop()?.toLowerCase() || "png";
+    const stamp = formatTimestamp(new Date());
+    const imgDir = normalizePath(`${book.folder.path}/images`);
+    const existingDir = this.app.vault.getAbstractFileByPath(imgDir);
+    if (!(existingDir instanceof TFolder)) {
+      await this.app.vault.createFolder(imgDir);
+    }
+    const imgName = `img-${stamp}.${ext}`;
+    const imgPath = normalizePath(`${imgDir}/${imgName}`);
+    const buffer = await file.arrayBuffer();
+    await this.app.vault.createBinary(imgPath, buffer);
+    return `![[${imgPath}]]`;
+  }
+
+  async deleteExcerpt(excerpt: ExcerptRecord): Promise<void> {
+    await this.app.vault.trash(excerpt.file, true);
+  }
+
+  async deleteBook(book: BookRecord): Promise<void> {
+    await this.app.vault.trash(book.folder, true);
+  }
+
+  async openOrCreateBookCanvas(book: BookRecord): Promise<TFile> {
+    const canvasPath = normalizePath(`${book.folder.path}/${book.indexFile.basename}.canvas`);
+    const existing = this.app.vault.getAbstractFileByPath(canvasPath);
+    if (existing instanceof TFile) {
+      return existing;
+    }
+
+    const initialCanvas = {
+      nodes: [
+        {
+          id: "book-root-node",
+          type: "file",
+          file: book.indexFile.path,
+          x: -200,
+          y: -140,
+          width: 400,
+          height: 280,
+        },
+      ],
+      edges: [],
+    };
+
+    return await this.app.vault.create(canvasPath, JSON.stringify(initialCanvas, null, 2));
+  }
+}

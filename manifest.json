@@ -1,0 +1,9 @@
+{
+  "id": "atelier-books",
+  "name": "Atelier Books",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Book-per-directory bookshelf, excerpt manager, vertical and horizontal OCR, book graph, and Canvas integration.",
+  "author": "Daichi",
+  "isDesktopOnly": false
+}

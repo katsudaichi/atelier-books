@@ -9,6 +9,7 @@ import {
 import { isValidIsbn, lookupBookByIsbn, normalizeIsbn } from "./isbn";
 import { startInlineIsbnScanner, type InlineIsbnScannerHandle } from "./isbn-scanner";
 import { createLiveMarkdownEditor, type LiveEditorHandle } from "./live-editor";
+import { OcrCameraModal } from "./ocr-camera-modal";
 import { OcrScanModal } from "./ocr-modal";
 import { attachSmoothGridReorder, attachSmoothReorder } from "./reorder";
 import type { BooksRepository } from "./repository";
@@ -315,15 +316,51 @@ export class AtelierBooksView extends ItemView {
     this.ocrFileInputEl = input;
   }
 
-  private triggerOcrScan(): void {
+  triggerOcrScan(): void {
     const settings = this.getSettings();
     if (!settings.googleVisionApiKey.trim()) {
       new Notice("設定 → Atelier Books で Google Cloud Vision API キーを設定してください");
       return;
     }
+    if (Platform.isMobile) {
+      new OcrCameraModal(this.app, {
+        bookTitle: this.activeBookForAttach?.meta.title,
+        onImageCaptured: (file) => this.launchOcrModal(file),
+      }).open();
+      return;
+    }
     if (!this.ocrFileInputEl) return;
     this.isPickingFile = true;
     this.ocrFileInputEl.click();
+  }
+
+  async openBookAndScan(bookQuery?: string): Promise<void> {
+    const books = this.repo.listBooks();
+    if (books.length === 0) {
+      new Notice("先に本棚へ書籍を1冊追加してください");
+      return;
+    }
+    let target: BookRecord | null = null;
+    const q = bookQuery?.trim().toLowerCase();
+    if (q) {
+      target =
+        books.find((b) => b.meta.title.toLowerCase() === q) ??
+        books.find((b) => b.meta.title.toLowerCase().includes(q)) ??
+        null;
+    }
+    if (!target && this.selectedBookPath) {
+      target = books.find((b) => b.id === this.selectedBookPath) ?? null;
+    }
+    if (!target) {
+      target = [...books].sort((a, b) => b.updatedAt - a.updatedAt)[0] ?? null;
+    }
+    if (!target) return;
+
+    if (this.selectedBookPath !== target.id) {
+      await this.openBook(target.id);
+    }
+    this.activeBookForAttach = target;
+    this.triggerOcrScan();
   }
 
   private launchOcrModal(file: File): void {
@@ -349,20 +386,25 @@ export class AtelierBooksView extends ItemView {
         }
         // Fallback: if triggered without a focused editor, create a new excerpt card directly
         if (book) {
-          const settings = this.getSettings();
-          const sharedBy = book.meta.shared ? settings.memberName.trim() : "";
+          const curSettings = this.getSettings();
+          const sharedBy = book.meta.shared ? curSettings.memberName.trim() : "";
           this.markSelfMutation();
-          void this.repo
-            .createExcerpt(book, {
+          void (async () => {
+            const existing = await this.repo.listExcerpts(book);
+            const lastWithChapter = [...existing]
+              .sort((a, b) => b.createdAt - a.createdAt)
+              .find((e) => e.chapter.trim().length > 0);
+            await this.repo.createExcerpt(book, {
               entryType: "excerpt",
               text,
               page: pageNumber,
-              chapter: "",
+              chapter: lastWithChapter?.chapter.trim() ?? "",
               tags: extractInlineTags(text),
               by: sharedBy || undefined,
-              byColor: sharedBy ? settings.memberColor : undefined,
-            })
-            .then(() => this.render());
+              byColor: sharedBy ? curSettings.memberColor : undefined,
+            });
+            await this.render();
+          })();
         }
       },
     }).open();

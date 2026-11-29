@@ -65,6 +65,22 @@ export default class AtelierBooksPlugin extends Plugin {
       },
     });
 
+    this.addCommand({
+      id: "quick-ocr-scan",
+      name: "クイックOCRスキャン（読書中の本）",
+      callback: () => {
+        void (async () => {
+          const shelf = await this.activateBooksView();
+          await shelf?.openBookAndScan();
+        })();
+      },
+    });
+
+    this.registerObsidianProtocolHandler("atelier-ocr", async (params) => {
+      const shelf = await this.activateBooksView();
+      await shelf?.openBookAndScan(params.book);
+    });
+
     this.addSettingTab(new AtelierBooksSettingTab(this.app, this));
     registerCanvasIntegration(this, this.repo);
   }

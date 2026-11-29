@@ -148,6 +148,7 @@ export class BookGraphCanvas {
     this.ctx = ctx;
 
     this.rebuildFromFilter();
+    this.scale = this.books.length > 40 ? 0.42 : this.books.length > 15 ? 0.58 : 0.74;
     this.bindEvents();
 
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -182,7 +183,7 @@ export class BookGraphCanvas {
   resetView(): void {
     this.camX = 0;
     this.camY = 0;
-    this.scale = 0.8;
+    this.scale = this.books.length > 40 ? 0.42 : this.books.length > 15 ? 0.58 : 0.74;
   }
 
   updateNodes(nodes: GraphBookNode[]): void {
@@ -233,15 +234,16 @@ export class BookGraphCanvas {
     prevExPos?: Map<string, { x: number; y: number }>
   ): void {
     const count = Math.max(1, nodes.length);
-    const radius = Math.max(165, count * 42);
+    const GOLDEN_ANGLE = 2.399963229728653;
 
     this.books = nodes.map((data, i) => {
       const existing = prevBookPos?.get(data.id);
-      const angle = (i / count) * Math.PI * 2 - Math.PI / 2;
+      const r = count <= 1 ? 0 : 125 * Math.sqrt(i + 0.5);
+      const angle = i * GOLDEN_ANGLE;
       const sim: SimBook = {
         data,
-        x: existing ? existing.x : Math.cos(angle) * radius,
-        y: existing ? existing.y : Math.sin(angle) * radius,
+        x: existing ? existing.x : Math.cos(angle) * r,
+        y: existing ? existing.y : Math.sin(angle) * r,
         vx: 0,
         vy: 0,
         img: null,
@@ -695,36 +697,77 @@ export class BookGraphCanvas {
       }
     }
 
-    // 6. Excerpt repulsion (fully driven by repelForce!)
+    // 6. Excerpt repulsion (spatial-grid accelerated so 600+ excerpts stay 60fps on mobile!)
     const repelSqrt = Math.sqrt(Math.max(0.05, repel));
+    const maxExDist = 66 * repelSqrt;
+    const cellSize = Math.max(40, maxExDist);
+    const invCell = 1 / cellSize;
+    const grid = new Map<string, SimExcerpt[]>();
+    for (const ex of excerpts) {
+      const cx = Math.floor(ex.x * invCell);
+      const cy = Math.floor(ex.y * invCell);
+      const key = `${cx},${cy}`;
+      let bucket = grid.get(key);
+      if (!bucket) {
+        bucket = [];
+        grid.set(key, bucket);
+      }
+      bucket.push(ex);
+    }
+
     for (let i = 0; i < excerpts.length; i++) {
       const a = excerpts[i];
-      for (let j = i + 1; j < excerpts.length; j++) {
-        const b = excerpts[j];
-        const dx = b.x - a.x;
-        const dy = b.y - a.y;
-        const dist = Math.max(1, Math.hypot(dx, dy));
-        const minDist = (a.bookId === b.bookId ? 66 : 48) * repelSqrt;
-        if (dist < minDist) {
-          const force = ((minDist - dist) / minDist) * 0.65 * repel;
-          const fx = (dx / dist) * force;
-          const fy = (dy / dist) * force;
-          if (a !== this.draggingExcerpt) { a.vx -= fx; a.vy -= fy; }
-          if (b !== this.draggingExcerpt) { b.vx += fx; b.vy += fy; }
+      const cx = Math.floor(a.x * invCell);
+      const cy = Math.floor(a.y * invCell);
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oy = -1; oy <= 1; oy++) {
+          const bucket = grid.get(`${cx + ox},${cy + oy}`);
+          if (!bucket) continue;
+          for (const b of bucket) {
+            if (b === a || b.id <= a.id) continue;
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const minDist = (a.bookId === b.bookId ? 66 : 48) * repelSqrt;
+            const distSq = dx * dx + dy * dy;
+            if (distSq < minDist * minDist) {
+              const dist = Math.max(1, Math.sqrt(distSq));
+              const force = ((minDist - dist) / minDist) * 0.65 * repel;
+              const fx = (dx / dist) * force;
+              const fy = (dy / dist) * force;
+              if (a !== this.draggingExcerpt) { a.vx -= fx; a.vy -= fy; }
+              if (b !== this.draggingExcerpt) { b.vx += fx; b.vy += fy; }
+            }
+          }
         }
       }
-      for (const b of books) {
-        const dx = a.x - b.x;
-        const dy = a.y - b.y;
-        const dist = Math.max(1, Math.hypot(dx, dy));
-        const minDist =
-          b.data.id === a.bookId
-            ? 62 * this.settings.nodeSize * Math.min(1.5, Math.max(0.65, repelSqrt))
-            : 88 * this.settings.nodeSize * repelSqrt;
-        if (dist < minDist && a !== this.draggingExcerpt) {
-          const force = ((minDist - dist) / minDist) * 0.7 * repel;
-          a.vx += (dx / dist) * force;
-          a.vy += (dy / dist) * force;
+    }
+
+    // Book -> nearby excerpts repulsion using the same spatial grid
+    const maxBookExDist = 88 * this.settings.nodeSize * repelSqrt;
+    const bookSpan = Math.max(1, Math.ceil(maxBookExDist * invCell));
+    for (const b of books) {
+      const bcx = Math.floor(b.x * invCell);
+      const bcy = Math.floor(b.y * invCell);
+      for (let ox = -bookSpan; ox <= bookSpan; ox++) {
+        for (let oy = -bookSpan; oy <= bookSpan; oy++) {
+          const bucket = grid.get(`${bcx + ox},${bcy + oy}`);
+          if (!bucket) continue;
+          for (const a of bucket) {
+            if (a === this.draggingExcerpt) continue;
+            const dx = a.x - b.x;
+            const dy = a.y - b.y;
+            const minDist =
+              b.data.id === a.bookId
+                ? 62 * this.settings.nodeSize * Math.min(1.5, Math.max(0.65, repelSqrt))
+                : maxBookExDist;
+            const distSq = dx * dx + dy * dy;
+            if (distSq < minDist * minDist) {
+              const dist = Math.max(1, Math.sqrt(distSq));
+              const force = ((minDist - dist) / minDist) * 0.7 * repel;
+              a.vx += (dx / dist) * force;
+              a.vy += (dy / dist) * force;
+            }
+          }
         }
       }
     }

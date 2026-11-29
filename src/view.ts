@@ -1014,8 +1014,10 @@ export class AtelierBooksView extends ItemView {
             if (res?.cover) {
               const localCover = await this.repo.downloadAndStoreCompressedCover(created, res.cover);
               created.meta.cover = localCover;
+              this.markSelfMutation();
               await this.repo.updateBookMeta(created, { cover: localCover });
             }
+            this.markSelfMutation();
             new Notice(`「${title}」を本棚に追加しました`);
             this.shelfScrollTop = 0;
             this.contentEl.scrollTop = 0;
@@ -1078,8 +1080,9 @@ export class AtelierBooksView extends ItemView {
           if (a.shelfOrder !== null && b.shelfOrder !== null && a.shelfOrder !== b.shelfOrder) {
             return a.shelfOrder - b.shelfOrder;
           }
-          if (a.shelfOrder !== null && b.shelfOrder === null) return -1;
-          if (a.shelfOrder === null && b.shelfOrder !== null) return 1;
+          // Regulation: any brand-new book without indexed shelfOrder yet ALWAYS goes to the front, never the back
+          if (a.shelfOrder === null && b.shelfOrder !== null) return -1;
+          if (a.shelfOrder !== null && b.shelfOrder === null) return 1;
           return b.createdAt - a.createdAt;
         }
       }

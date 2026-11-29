@@ -1165,7 +1165,7 @@ export class AtelierBooksView extends ItemView {
       }
 
       if (book.meta.pinned) {
-        const pinBadge = coverBox.createDiv({
+        const pinBadge = card.createDiv({
           cls: "ab-cover-pin-badge",
           attr: { "aria-label": "ピン留め中" },
         });

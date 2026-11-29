@@ -120,9 +120,10 @@
 }
 
 .ab-book {
+  position: relative;
   display: flex;
   flex-direction: column;
-  contain: layout style;
+  overflow: visible;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
@@ -2573,25 +2574,25 @@ body:not(.is-mobile) .modal.ab-cam-modal .modal-close-button {
 
 .ab-cover-pin-badge {
   position: absolute;
-  top: 6px;
-  left: 6px;
+  top: -6px;
+  right: -6px;
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: rgba(0, 0, 0, 0.56);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  color: #fff;
+  background: var(--interactive-accent);
+  color: var(--text-on-accent);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28);
   display: flex;
   align-items: center;
   justify-content: center;
   pointer-events: none;
-  z-index: 3;
+  z-index: 5;
 }
 
 .ab-cover-pin-badge svg {
   width: 12px;
   height: 12px;
+  transform: rotate(30deg);
 }
 
 .ab-color-swatches {

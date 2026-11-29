@@ -1154,7 +1154,7 @@ export class AtelierBooksView extends ItemView {
     for (let idx = 0; idx < filtered.length; idx++) {
       const book = filtered[idx];
       const card = grid.createDiv({
-        cls: "ab-book",
+        cls: book.meta.pinned ? "ab-book is-pinned" : "ab-book",
         attr: {
           "data-id": book.id,
           title: book.meta.title,
@@ -1236,13 +1236,16 @@ export class AtelierBooksView extends ItemView {
     if (this.shelfSort === "normal") {
       attachSmoothGridReorder({
         container: grid,
-        itemSelector: ".ab-book",
+        itemSelector: ".ab-book:not(.is-pinned)",
         getItemId: (el) => el.dataset.id ?? "",
-        onReorder: (orderedIds) => {
+        onReorder: () => {
           syncEdgeAlignment();
           syncGridGeometry();
+          const allOrderedIds = Array.from(grid.querySelectorAll<HTMLElement>(":scope > .ab-book"))
+            .map((el) => el.dataset.id ?? "")
+            .filter(Boolean);
           this.markSelfMutation();
-          void this.repo.saveBookOrder(books, orderedIds);
+          void this.repo.saveBookOrder(books, allOrderedIds);
         },
       });
     }

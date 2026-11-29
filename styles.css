@@ -1813,19 +1813,12 @@ body:not(.is-mobile) .modal.ab-cam-modal .modal-close-button {
 
 .ab-cover.is-loading-card {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 12px 10px;
-  background: var(--background-secondary);
-  border: 1px dashed var(--background-modifier-border);
-}
-
-.ab-loading-card-label {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--text-muted);
+  padding: 12px;
+  border-radius: 6px;
+  background: var(--background-modifier-hover);
+  box-shadow: none;
 }
 
 .ab-loading-bar {

@@ -99,7 +99,8 @@ function yamlString(value: string): string {
 }
 
 export class BooksRepository {
-  private pendingShelfOrders = new Map<string, number>();
+  private pendingShelfOrders = new Map<string, { order: number; expiresAt: number }>();
+  private pendingBookMeta = new Map<string, { patch: Partial<BookMeta>; expiresAt: number }>();
 
   constructor(private app: App, private getRootFolder: () => string) {}
 
@@ -166,19 +167,38 @@ export class BooksRepository {
       if (!indexFile) continue;
 
       const fm = this.app.metadataCache.getFileCache(indexFile)?.frontmatter ?? {};
+      const now = Date.now();
+      const pendingMetaEntry = this.pendingBookMeta.get(indexFile.path);
+      const pm =
+        pendingMetaEntry && pendingMetaEntry.expiresAt > now ? pendingMetaEntry.patch : undefined;
+      if (pendingMetaEntry && pendingMetaEntry.expiresAt <= now) {
+        this.pendingBookMeta.delete(indexFile.path);
+      }
+
       const meta: BookMeta = {
-        title: typeof fm.title === "string" && fm.title.trim() ? fm.title.trim() : child.name,
-        author: typeof fm.author === "string" ? fm.author.trim() : "",
-        publisher: typeof fm.publisher === "string" ? fm.publisher.trim() : "",
-        publishedYear: parseNumberOrNull(fm.published ?? fm.publishedYear),
-        pageCount: parseNumberOrNull(fm.pages ?? fm.pageCount),
-        isbn: fm.isbn ? String(fm.isbn).trim() : "",
-        cover: typeof fm.cover === "string" ? fm.cover.trim() : "",
-        toc: typeof fm.toc === "string" ? fm.toc : "",
-        tags: parseTags(fm.tags),
-        pinned: Boolean(fm.pinned),
-        shared: Boolean(fm.shared),
+        title:
+          (typeof fm.title === "string" && fm.title.trim() ? fm.title.trim() : "") ||
+          (pm?.title?.trim() || child.name),
+        author:
+          (typeof fm.author === "string" && fm.author.trim() ? fm.author.trim() : "") ||
+          (pm?.author?.trim() ?? ""),
+        publisher:
+          (typeof fm.publisher === "string" && fm.publisher.trim() ? fm.publisher.trim() : "") ||
+          (pm?.publisher?.trim() ?? ""),
+        publishedYear: parseNumberOrNull(fm.published ?? fm.publishedYear) ?? pm?.publishedYear ?? null,
+        pageCount: parseNumberOrNull(fm.pages ?? fm.pageCount) ?? pm?.pageCount ?? null,
+        isbn: (fm.isbn ? String(fm.isbn).trim() : "") || (pm?.isbn?.trim() ?? ""),
+        cover:
+          (typeof fm.cover === "string" && fm.cover.trim() ? fm.cover.trim() : "") ||
+          (pm?.cover?.trim() ?? ""),
+        toc: (typeof fm.toc === "string" && fm.toc ? fm.toc : "") || (pm?.toc ?? ""),
+        tags: parseTags(fm.tags).length > 0 ? parseTags(fm.tags) : (pm?.tags ?? []),
+        pinned: fm.pinned !== undefined ? Boolean(fm.pinned) : Boolean(pm?.pinned),
+        shared: fm.shared !== undefined ? Boolean(fm.shared) : Boolean(pm?.shared),
       };
+      if (pm?.cover && meta.cover !== pm.cover && !fm.cover) {
+        meta.cover = pm.cover;
+      }
 
       const excerptFiles = child.children.filter(
         (c): c is TFile => c instanceof TFile && c.extension === "md" && c.path !== indexFile.path
@@ -191,9 +211,17 @@ export class BooksRepository {
 
       const cachedOrder =
         typeof fm.shelfOrder === "number" && Number.isFinite(fm.shelfOrder) ? fm.shelfOrder : null;
-      const shelfOrder = cachedOrder ?? this.pendingShelfOrders.get(indexFile.path) ?? null;
-      if (cachedOrder !== null) {
-        this.pendingShelfOrders.delete(indexFile.path);
+      const pendingOrderEntry = this.pendingShelfOrders.get(indexFile.path);
+      let shelfOrder = cachedOrder;
+      if (pendingOrderEntry) {
+        if (pendingOrderEntry.expiresAt > now) {
+          shelfOrder = cachedOrder ?? pendingOrderEntry.order;
+          if (cachedOrder === pendingOrderEntry.order) {
+            this.pendingShelfOrders.delete(indexFile.path);
+          }
+        } else {
+          this.pendingShelfOrders.delete(indexFile.path);
+        }
       }
 
       books.push({
@@ -311,7 +339,12 @@ export class BooksRepository {
       }
       lines.push("---", "", `# ${meta.title.trim() || safeTitle}`, "");
       indexFile = await this.app.vault.create(indexPath, lines.join("\n"));
-      this.pendingShelfOrders.set((indexFile as TFile).path, nextShelfOrder);
+      const expiresAt = Date.now() + 8000;
+      this.pendingShelfOrders.set((indexFile as TFile).path, { order: nextShelfOrder, expiresAt });
+      this.pendingBookMeta.set((indexFile as TFile).path, {
+        patch: { ...meta, title: meta.title.trim() || safeTitle },
+        expiresAt,
+      });
       if (meta.toc && meta.toc.trim()) {
         await this.app.fileManager.processFrontMatter(indexFile as TFile, (fm) => {
           fm.toc = meta.toc;
@@ -333,6 +366,11 @@ export class BooksRepository {
   }
 
   async updateBookMeta(book: BookRecord, patch: Partial<BookMeta>): Promise<void> {
+    const prevIndexPath = book.indexFile.path;
+    const expiresAt = Date.now() + 8000;
+    const prevPending = this.pendingBookMeta.get(prevIndexPath)?.patch ?? {};
+    this.pendingBookMeta.set(prevIndexPath, { patch: { ...prevPending, ...patch }, expiresAt });
+
     await this.app.fileManager.processFrontMatter(book.indexFile, (fm) => {
       fm.type = "book";
       if (patch.title !== undefined) fm.title = patch.title;
@@ -413,6 +451,23 @@ export class BooksRepository {
         } catch {
           // ignore rename error
         }
+      }
+    }
+
+    // Migrate pending caches if indexFile path changed during rename
+    if (book.indexFile.path !== prevIndexPath) {
+      const pOrder = this.pendingShelfOrders.get(prevIndexPath);
+      if (pOrder) {
+        this.pendingShelfOrders.delete(prevIndexPath);
+        this.pendingShelfOrders.set(book.indexFile.path, pOrder);
+      }
+      const pMeta = this.pendingBookMeta.get(prevIndexPath);
+      if (pMeta) {
+        this.pendingBookMeta.delete(prevIndexPath);
+        this.pendingBookMeta.set(book.indexFile.path, {
+          patch: { ...pMeta.patch, cover: book.meta.cover },
+          expiresAt: Date.now() + 8000,
+        });
       }
     }
   }
@@ -576,7 +631,7 @@ export class BooksRepository {
       const rec = map.get(orderedIds[i]);
       if (!rec) continue;
       rec.shelfOrder = i;
-      this.pendingShelfOrders.set(rec.indexFile.path, i);
+      this.pendingShelfOrders.set(rec.indexFile.path, { order: i, expiresAt: Date.now() + 8000 });
       await this.app.fileManager.processFrontMatter(rec.indexFile, (fm) => {
         fm.shelfOrder = i;
       });

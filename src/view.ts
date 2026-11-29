@@ -984,10 +984,8 @@ export class AtelierBooksView extends ItemView {
             placeholderCard.style.width = `${cardW}px`;
             placeholderCard.style.height = `${cardH}px`;
             const coverBox = placeholderCard.createDiv({ cls: "ab-cover is-loading-card" });
-            coverBox.createDiv({ cls: "ab-loading-card-label", text: "取得中…" });
             const bar = coverBox.createDiv({ cls: "ab-loading-bar" });
             bar.createDiv({ cls: "ab-loading-bar-fill" });
-            coverBox.createDiv({ cls: "ab-loading-card-isbn", text: isbn });
 
             if (firstUnpinned) {
               shelfGrid.insertBefore(placeholderCard, firstUnpinned);

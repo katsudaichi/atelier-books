@@ -1,6 +1,6 @@
 import { App, Modal, Notice, setIcon } from "obsidian";
 import {
-  scanBookPageWithVision,
+  scanBookPage,
   type OcrPageResult,
   type WritingMode,
 } from "./ocr";
@@ -54,7 +54,8 @@ export class OcrScanModal extends Modal {
     app: App,
     private options: {
       file: File;
-      apiKey: string;
+      geminiApiKey: string;
+      visionApiKey: string;
       ellipsis: string;
       onInsert: (payload: { text: string; pageNumber: string }) => void;
     }
@@ -100,7 +101,13 @@ export class OcrScanModal extends Modal {
 
   private async runScan(): Promise<void> {
     try {
-      const scanned = await scanBookPageWithVision(this.options.file, this.options.apiKey);
+      const { result: scanned, fellBack } = await scanBookPage(this.options.file, {
+        geminiApiKey: this.options.geminiApiKey,
+        visionApiKey: this.options.visionApiKey,
+      });
+      if (fellBack) {
+        new Notice("Gemini制限のためCloud Visionで読み取りました");
+      }
       if (scanned.glyphs.length === 0) {
         new Notice("文字を検出できませんでした");
         this.close();

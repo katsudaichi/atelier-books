@@ -323,8 +323,8 @@ export class AtelierBooksView extends ItemView {
 
   triggerOcrScan(): void {
     const settings = this.getSettings();
-    if (!settings.googleVisionApiKey.trim()) {
-      new Notice("設定 → Atelier Books で Google Cloud Vision API キーを設定してください");
+    if (!settings.geminiApiKey.trim() && !settings.googleVisionApiKey.trim()) {
+      new Notice("設定 → Atelier Books で Gemini API キー（または Google Cloud Vision API キー）を設定してください");
       return;
     }
     if (Platform.isMobile) {
@@ -376,7 +376,8 @@ export class AtelierBooksView extends ItemView {
 
     new OcrScanModal(this.app, {
       file,
-      apiKey: settings.googleVisionApiKey,
+      geminiApiKey: settings.geminiApiKey,
+      visionApiKey: settings.googleVisionApiKey,
       ellipsis: settings.ocrEllipsis || " |...| ",
       onInsert: ({ text, pageNumber }) => {
         if (targetEditor) {

@@ -149,8 +149,22 @@ class AtelierBooksSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Google Cloud Vision API キー（OCRスキャン用）")
-      .setDesc("月1,000ページまで無料。入力すると抜書きツールバー先頭のスキャンボタンから縦書き・横書きページOCRが使えます。")
+      .setName("Gemini API キー（高精度OCR・おすすめ）")
+      .setDesc("Google AI Studioで無料発行可能。斜め撮影・影・ペン書き込み・脚注除外・ページ番号認識に強い高精度OCR（Gemini 2.5 Flash）を使います。")
+      .addText((text) => {
+        text.inputEl.type = "password";
+        text
+          .setPlaceholder("Gemini APIキーを入力")
+          .setValue(this.plugin.settings.geminiApiKey)
+          .onChange(async (value) => {
+            this.plugin.settings.geminiApiKey = value.trim();
+            await this.plugin.saveSettings();
+          });
+      });
+
+    new Setting(containerEl)
+      .setName("Google Cloud Vision API キー（OCRフォールバック用）")
+      .setDesc("月1,000ページまで無料。Geminiキー未設定時、またはGemini無料枠上限時に自動でフォールバックします。")
       .addText((text) => {
         text.inputEl.type = "password";
         text

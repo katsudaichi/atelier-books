@@ -33,6 +33,7 @@ export interface SavedGraphSettings {
 
 export interface AtelierBooksSettings {
   booksRootFolder: string;
+  geminiApiKey: string;
   googleVisionApiKey: string;
   ocrEllipsis: string;
   memberName: string;
@@ -42,6 +43,7 @@ export interface AtelierBooksSettings {
 
 export const DEFAULT_SETTINGS: AtelierBooksSettings = {
   booksRootFolder: "Books",
+  geminiApiKey: "",
   googleVisionApiKey: "",
   ocrEllipsis: " |...| ",
   memberName: "",

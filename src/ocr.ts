@@ -189,7 +189,10 @@ function normalizeKanjiPageNumber(raw: string): string | null {
   return null;
 }
 
-async function prepareImageBase64(file: File): Promise<{ base64: string; width: number; height: number }> {
+async function prepareImageBase64(
+  file: File,
+  enhanceForVision = true
+): Promise<{ base64: string; width: number; height: number }> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -199,7 +202,8 @@ async function prepareImageBase64(file: File): Promise<{ base64: string; width: 
       el.src = url;
     });
 
-    const scale = Math.min(1, MAX_IMAGE_DIM / Math.max(img.naturalWidth, img.naturalHeight));
+    const maxDim = enhanceForVision ? MAX_IMAGE_DIM : 1800;
+    const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
     const width = Math.max(1, Math.round(img.naturalWidth * scale));
     const height = Math.max(1, Math.round(img.naturalHeight * scale));
 
@@ -210,54 +214,53 @@ async function prepareImageBase64(file: File): Promise<{ base64: string; width: 
     if (!ctx) throw new Error("Canvas context unavailable");
     ctx.drawImage(img, 0, 0, width, height);
 
-    // Local illumination normalization (shadow removal) + clean grayscale contrast stretch for OCR:
-    // Eliminates phone/hand shadows across book pages so shadowed text (e.g. bottom lines) reads crisply!
-    try {
-      const imgData = ctx.getImageData(0, 0, width, height);
-      const data = imgData.data;
+    // For Cloud Vision: flatten shadows & boost grayscale contrast.
+    // For Gemini: preserve full color so Gemini can distinguish colored pen marks/underlines from black printed ink!
+    if (enhanceForVision) {
+      try {
+        const imgData = ctx.getImageData(0, 0, width, height);
+        const data = imgData.data;
 
-      // 1. Build a smooth local background illumination map via fast downscale->upscale box blur
-      const bgW = Math.max(16, Math.round(width / 32));
-      const bgH = Math.max(16, Math.round(height / 32));
-      const smallCanvas = document.createElement("canvas");
-      smallCanvas.width = bgW;
-      smallCanvas.height = bgH;
-      const smallCtx = smallCanvas.getContext("2d");
-      const bgCanvas = document.createElement("canvas");
-      bgCanvas.width = width;
-      bgCanvas.height = height;
-      const bgCtx = bgCanvas.getContext("2d");
+        const bgW = Math.max(16, Math.round(width / 32));
+        const bgH = Math.max(16, Math.round(height / 32));
+        const smallCanvas = document.createElement("canvas");
+        smallCanvas.width = bgW;
+        smallCanvas.height = bgH;
+        const smallCtx = smallCanvas.getContext("2d");
+        const bgCanvas = document.createElement("canvas");
+        bgCanvas.width = width;
+        bgCanvas.height = height;
+        const bgCtx = bgCanvas.getContext("2d");
 
-      if (smallCtx && bgCtx) {
-        smallCtx.drawImage(canvas, 0, 0, bgW, bgH);
-        bgCtx.imageSmoothingEnabled = true;
-        bgCtx.drawImage(smallCanvas, 0, 0, width, height);
-        const bgData = bgCtx.getImageData(0, 0, width, height).data;
+        if (smallCtx && bgCtx) {
+          smallCtx.drawImage(canvas, 0, 0, bgW, bgH);
+          bgCtx.imageSmoothingEnabled = true;
+          bgCtx.drawImage(smallCanvas, 0, 0, width, height);
+          const bgData = bgCtx.getImageData(0, 0, width, height).data;
 
-        // 2. Divide pixel luminance by local background to flatten shadows, then apply gentle contrast stretch
-        // (Smooth high-contrast grayscale preserves anti-aliased kanji strokes better than harsh 1-bit binarization)
-        const blackPt = 115;
-        const whitePt = 232;
-        const invRange = 255 / (whitePt - blackPt);
+          const blackPt = 115;
+          const whitePt = 232;
+          const invRange = 255 / (whitePt - blackPt);
 
-        for (let i = 0; i < data.length; i += 4) {
-          const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-          const bgLum = Math.max(32, 0.299 * bgData[i] + 0.587 * bgData[i + 1] + 0.114 * bgData[i + 2]);
-          const normalized = (lum / bgLum) * 242;
-          let stretched = (normalized - blackPt) * invRange;
-          if (stretched < 0) stretched = 0;
-          else if (stretched > 255) stretched = 255;
-          data[i] = stretched;
-          data[i + 1] = stretched;
-          data[i + 2] = stretched;
+          for (let i = 0; i < data.length; i += 4) {
+            const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+            const bgLum = Math.max(32, 0.299 * bgData[i] + 0.587 * bgData[i + 1] + 0.114 * bgData[i + 2]);
+            const normalized = (lum / bgLum) * 242;
+            let stretched = (normalized - blackPt) * invRange;
+            if (stretched < 0) stretched = 0;
+            else if (stretched > 255) stretched = 255;
+            data[i] = stretched;
+            data[i + 1] = stretched;
+            data[i + 2] = stretched;
+          }
+          ctx.putImageData(imgData, 0, 0);
         }
-        ctx.putImageData(imgData, 0, 0);
+      } catch {
+        // Fallback to original color canvas if getImageData fails
       }
-    } catch {
-      // Fallback to original color canvas if getImageData fails
     }
 
-    const dataUrl = canvas.toDataURL("image/jpeg", JPEG_QUALITY);
+    const dataUrl = canvas.toDataURL("image/jpeg", enhanceForVision ? JPEG_QUALITY : 0.88);
     const base64 = dataUrl.split(",")[1] ?? "";
     return { base64, width, height };
   } finally {
@@ -933,4 +936,170 @@ export async function scanBookPageWithVision(
 
   const detectedMode = detectWritingMode(rawGlyphs, bodySize);
   return reconstructPageLayout(raw, detectedMode);
+}
+
+interface GeminiOcrResponseJson {
+  writingMode?: string;
+  pageNumber?: string;
+  lines?: Array<{ text?: string; indent?: number }>;
+}
+
+/** High-accuracy multimodal book-page OCR via Gemini 2.5 Flash (handles tilt, curves, shadows, pen marks, footnotes, and tiny nombres!) */
+export async function scanBookPageWithGemini(
+  file: File,
+  apiKey: string
+): Promise<OcrPageResult> {
+  const key = apiKey.trim();
+  if (!key) {
+    throw new Error("Gemini APIキーが未設定です");
+  }
+
+  // Keep full color so Gemini can visually distinguish blue/red pen marks & underlines from black printed ink
+  const { base64, width: imgW, height: imgH } = await prepareImageBase64(file, false);
+
+  const prompt = [
+    "You are a precision Japanese & multilingual book-page OCR transcriber.",
+    "Transcribe ONLY the printed body text of the book page in this photo, verbatim, with 100% fidelity.",
+    "Rules:",
+    "1. Detect whether the printed body text is vertical Japanese (writingMode: 'vertical') or horizontal (writingMode: 'horizontal').",
+    "2. Preserve exact printed line breaks: emit ONE item in `lines` per printed line in authentic reading order (right-to-left columns for vertical; top-to-bottom rows for horizontal).",
+    "3. Preserve indentation: set `indent` to 1 for a 1-character paragraph indent, 0 for unindented lines (including wrapped continuation lines), or 2-4 for deeper indents.",
+    "4. OMIT furigana/ruby readings, tiny inline footnote numbers like (1)(2)(3), running page headers, page numbers, and any handwritten pen/pencil marks, stars, circles, or underlines.",
+    "5. Keep inline foreign/Latin words (e.g. bricolage, bricoler) accurately in place. For vertical Japanese, use full-width Japanese parentheses （） and brackets 「」『』.",
+    "6. Extract the printed page number (nombre, e.g. '22', '23', '145') from the top/bottom margin into `pageNumber` (digits only; empty string '' if no page number is visible).",
+    "7. Do NOT summarize, correct, modernize, or invent any text. Transcribe strictly what is printed.",
+  ].join("\n");
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
+
+  const response = await requestUrl({
+    url,
+    method: "POST",
+    contentType: "application/json",
+    body: JSON.stringify({
+      contents: [
+        {
+          role: "user",
+          parts: [
+            { text: prompt },
+            { inline_data: { mime_type: "image/jpeg", data: base64 } },
+          ],
+        },
+      ],
+      generationConfig: {
+        temperature: 0,
+        thinkingConfig: { thinkingBudget: 0 },
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: "OBJECT",
+          properties: {
+            writingMode: { type: "STRING", enum: ["vertical", "horizontal"] },
+            pageNumber: { type: "STRING" },
+            lines: {
+              type: "ARRAY",
+              items: {
+                type: "OBJECT",
+                properties: {
+                  text: { type: "STRING" },
+                  indent: { type: "INTEGER" },
+                },
+                required: ["text", "indent"],
+              },
+            },
+          },
+          required: ["writingMode", "pageNumber", "lines"],
+        },
+      },
+    }),
+  });
+
+  if (response.status >= 400) {
+    const msg = response.json?.error?.message || `HTTP ${response.status}`;
+    const err = new Error(`Gemini API エラー (${response.status}): ${msg}`) as Error & { status?: number };
+    err.status = response.status;
+    throw err;
+  }
+
+  const rawText: string =
+    response.json?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+  if (!rawText.trim()) {
+    throw new Error("Gemini APIからテキストを取得できませんでした");
+  }
+
+  let parsed: GeminiOcrResponseJson;
+  try {
+    parsed = JSON.parse(rawText) as GeminiOcrResponseJson;
+  } catch {
+    const jsonMatch = rawText.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error("Gemini APIの応答形式を解析できませんでした");
+    parsed = JSON.parse(jsonMatch[0]) as GeminiOcrResponseJson;
+  }
+
+  const writingMode: WritingMode = parsed.writingMode === "horizontal" ? "horizontal" : "vertical";
+  const detectedPageNumber = normalizeKanjiPageNumber(parsed.pageNumber ?? "") ?? "";
+
+  const lines: OcrLine[] = [];
+  const flatGlyphs: OcrGlyph[] = [];
+  let globalIdx = 0;
+
+  for (const rawLine of parsed.lines ?? []) {
+    const text = (rawLine.text ?? "").replace(/\r?\n/g, "").trim();
+    if (!text) continue;
+    const lineIndex = lines.length;
+    const lineGlyphs: OcrGlyph[] = [];
+    for (const ch of Array.from(text)) {
+      const glyph: OcrGlyph = {
+        index: globalIdx++,
+        text: ch,
+        lineIndex,
+      };
+      lineGlyphs.push(glyph);
+      flatGlyphs.push(glyph);
+    }
+    const indentNum = Number.isFinite(rawLine.indent) ? Math.max(0, Math.min(4, Math.round(rawLine.indent!))) : 0;
+    lines.push({
+      lineIndex,
+      glyphs: lineGlyphs,
+      text,
+      indentChars: indentNum,
+    });
+  }
+
+  return {
+    writingMode,
+    skewDegrees: 0,
+    detectedPageNumber,
+    lines,
+    glyphs: flatGlyphs,
+    raw: { pageW: imgW, pageH: imgH, bodySize: 20, glyphs: [] },
+  };
+}
+
+/** Unified OCR entry point: prefers Gemini 2.5 Flash if configured, automatically falling back to Cloud Vision if rate-limited or unavailable */
+export async function scanBookPage(
+  file: File,
+  keys: { geminiApiKey?: string; visionApiKey?: string }
+): Promise<{ result: OcrPageResult; engine: "gemini" | "vision"; fellBack: boolean }> {
+  const geminiKey = keys.geminiApiKey?.trim() ?? "";
+  const visionKey = keys.visionApiKey?.trim() ?? "";
+
+  if (!geminiKey && !visionKey) {
+    throw new Error("設定 → Atelier Books で Gemini API キー（または Google Cloud Vision API キー）を設定してください");
+  }
+
+  if (geminiKey) {
+    try {
+      const result = await scanBookPageWithGemini(file, geminiKey);
+      return { result, engine: "gemini", fellBack: false };
+    } catch (err) {
+      if (visionKey) {
+        const result = await scanBookPageWithVision(file, visionKey);
+        return { result, engine: "vision", fellBack: true };
+      }
+      throw err;
+    }
+  }
+
+  const result = await scanBookPageWithVision(file, visionKey);
+  return { result, engine: "vision", fellBack: false };
 }

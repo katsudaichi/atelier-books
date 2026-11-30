@@ -57,7 +57,7 @@ All network requests are initiated only by explicit user action (ISBN lookup or 
 - **ISBN / Book Metadata & Cover Lookup** (only when scanning an ISBN or clicking ISBN lookup):
   - [openBD](https://openbd.jp/), [NDL Search (National Diet Library)](https://ndlsearch.ndl.go.jp/), [Google Books API](https://developers.google.com/books), [Open Library](https://openlibrary.org/), [Hanmoto.com](https://www.hanmoto.com/), and [Kinokuniya](https://www.kinokuniya.co.jp/).
 - **Page OCR** (only when the user enters their own API key and triggers a page scan):
-  - [Google Cloud Vision API](https://cloud.google.com/vision) (`vision.googleapis.com`). Images are sent directly from your device to Google Cloud Vision using your own API key; no third-party relay server is used.
+  - [Gemini API](https://ai.google.dev/) (`generativelanguage.googleapis.com`, recommended — Gemini 2.5 Flash) and/or [Google Cloud Vision API](https://cloud.google.com/vision) (`vision.googleapis.com`, fallback). Images are sent directly from your device using your own API key; no third-party relay server is used.
 
 ---
 

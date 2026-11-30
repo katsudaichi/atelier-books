@@ -1,4 +1,4 @@
-import { App, Notice, Plugin, PluginSettingTab, Setting, WorkspaceLeaf } from "obsidian";
+import { App, Plugin, PluginSettingTab, Setting, WorkspaceLeaf } from "obsidian";
 import { registerCanvasIntegration } from "./canvas-integration";
 import { BooksRepository } from "./repository";
 import { TutorialScope } from "./tutorial";
@@ -335,18 +335,42 @@ class AtelierBooksSettingTab extends PluginSettingTab {
 
     new Setting(containerEl).setName("チュートリアル").setHeading();
 
+    const notifyTutorialReset = (scope: TutorialScope) => {
+      for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_ATELIER_BOOKS)) {
+        if (leaf.view instanceof AtelierBooksView) {
+          leaf.view.resetAutoTutorial(scope);
+        }
+      }
+    };
+
     new Setting(containerEl)
-      .setName("初回チュートリアルをリセット")
-      .setDesc("本棚・本の詳細画面を次に開いたときに、使い方ガイドを自動で再表示します（各画面右上の「？」からもいつでも見られます）。")
-      .addButton((btn) =>
-        btn.setButtonText("リセット").onClick(async () => {
-          this.plugin.settings.tutorial = {
-            shelfDismissed: false,
-            detailDismissed: false,
-          };
-          await this.plugin.saveSettings();
-          new Notice("チュートリアルをリセットしました。本棚または本の詳細を開くと表示されます。");
-        })
+      .setName("本棚のチュートリアルを表示")
+      .setDesc("ONにして本棚を開くと、操作ガイドが表示されます。")
+      .addToggle((toggle) =>
+        toggle
+          .setValue(!Boolean(this.plugin.settings.tutorial?.shelfDismissed))
+          .onChange(async (value) => {
+            const cur = this.plugin.settings.tutorial ?? {};
+            cur.shelfDismissed = !value;
+            this.plugin.settings.tutorial = cur;
+            await this.plugin.saveSettings();
+            if (value) notifyTutorialReset("shelf");
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("本の詳細のチュートリアルを表示")
+      .setDesc("ONにして本の詳細ページを開くと、操作ガイドが表示されます。")
+      .addToggle((toggle) =>
+        toggle
+          .setValue(!Boolean(this.plugin.settings.tutorial?.detailDismissed))
+          .onChange(async (value) => {
+            const cur = this.plugin.settings.tutorial ?? {};
+            cur.detailDismissed = !value;
+            this.plugin.settings.tutorial = cur;
+            await this.plugin.saveSettings();
+            if (value) notifyTutorialReset("detail");
+          })
       );
   }
 }

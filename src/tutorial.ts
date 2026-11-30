@@ -1,86 +1,84 @@
-import { setIcon } from "obsidian";
-
 export type TutorialScope = "shelf" | "detail";
 
 export interface TutorialStep {
   selector?: string;
-  icon: string;
   title: string;
   body: string;
-  tip?: string;
+  note?: string;
+  /** Event type on the target element (or its descendants) that completes this step */
+  interactEvent?: "click" | "change-or-input";
+  /** Short hint shown when the step can be tried directly */
+  interactHint?: string;
 }
 
 export const SHELF_TUTORIAL_STEPS: TutorialStep[] = [
   {
-    icon: "book-open",
     title: "Atelier Books へようこそ",
     body: "本棚・抜書き・AI OCR・Canvas・書影グラフを1つにまとめる読書管理プラグインです。主な使い方を簡単にご案内します。",
-    tip: "このガイドは右上の「？」アイコンからいつでも見返せます。",
+    note: "設定画面の「チュートリアル」からいつでも再表示できます。",
   },
   {
     selector: '[data-tour="shelf-scan"]',
-    icon: "scan-barcode",
     title: "バーコードで本を追加",
     body: "本の裏表紙にあるISBNバーコードをカメラにかざすだけで、タイトル・著者・目次・書影を自動取得して本棚に追加できます。",
+    interactEvent: "click",
+    interactHint: "ボタンを押して試せます（そのまま「次へ」でもOK）",
   },
   {
     selector: '[data-tour="shelf-add"]',
-    icon: "plus",
     title: "手動で本を追加",
     body: "バーコードがない本や同人誌・PDFなどは、ここから空の本を作成してタイトルや書影を自由に登録できます。",
   },
   {
     selector: '[data-tour="shelf-tools"]',
-    icon: "sliders-horizontal",
     title: "検索・並び替え・列数調整",
     body: "検索や並び替え、横並び冊数の変更ができます。「自分で決めた順」ではドラッグ＆ドロップで本の並びを自由に変えられます。",
+    interactEvent: "change-or-input",
+    interactHint: "検索や並び替えを操作すると自動で次へ進みます",
   },
   {
-    icon: "sparkles",
     title: "抜書き・AI OCR・書影グラフ",
     body: "本をタップすると、ページ撮影のAI OCRや抜書き整理、本専用のCanvasが使えます。左リボンの「書影グラフ」から本同士のつながりも俯瞰できます。",
-    tip: "本の詳細画面にも初回ガイドと「？」アイコンがあります。",
   },
 ];
 
 export const DETAIL_TUTORIAL_STEPS: TutorialStep[] = [
   {
     selector: '[data-tour="detail-ocr"]',
-    icon: "scan-text",
     title: "AI OCRでページをスキャン",
     body: "本のページを撮影するだけで、縦書き・斜め撮影・書き込みがあっても高精度にテキスト化し、ページ番号も自動で認識します。",
-    tip: "設定 → Atelier Books で無料の Gemini API キーを登録すると利用できます。",
+    note: "設定 → Atelier Books で無料の Gemini API キーを登録すると利用できます。",
   },
   {
     selector: '[data-tour="detail-pin"]',
-    icon: "pin",
     title: "本棚の先頭にピン留め",
     body: "今読んでいる本をピン留めすると、並び順に関係なく常に本棚の先頭に固定されます。",
+    interactEvent: "click",
+    interactHint: "ピンボタンを押して試せます（もう一度押すと戻ります）",
   },
   {
     selector: '[data-tour="detail-share"]',
-    icon: "users",
     title: "共同読書（共有本モード）",
     body: "Relay等でフォルダを共有する本でONにすると、自分の抜書きに #表示名 タグが自動で付き、メンバーごとに色分け・絞り込みできます。",
+    interactEvent: "click",
+    interactHint: "共有ボタンを押して試せます（もう一度押すと戻ります）",
   },
   {
     selector: '[data-tour="detail-canvas"]',
-    icon: "layout-dashboard",
     title: "Canvasで思考を整理",
     body: "この本専用のCanvasを開き、抜書きカードを自由に配置したり線でつないだりして読書ノートを構造化できます。",
   },
   {
     selector: '[data-tour="detail-cover"]',
-    icon: "image",
     title: "書影の登録・四隅補正",
     body: "書影をタップすると写真から表紙を登録できます。斜めに撮った表紙も四隅を指定してまっすぐ補正でき、変更時は古い画像も自動で整理されます。",
   },
   {
     selector: '[data-tour="detail-add-excerpt"]',
-    icon: "plus-circle",
     title: "抜書き・メモを追加",
     body: "ここから抜書きや感想を追加できます。ページ番号や章（目次から自動補完）、ドッグイヤー、#タグで素早く整理できます。",
-    tip: "このガイドは右上の「？」アイコンからいつでも見返せます。",
+    interactEvent: "click",
+    interactHint: "「＋」を押して試せます（そのまま「完了」でもOK）",
   },
 ];
 
@@ -99,13 +97,16 @@ export class InteractiveTutorial {
   private spotlightEl: HTMLElement | null = null;
   private cardEl: HTMLElement | null = null;
   private closed = false;
+  private advancing = false;
+  private advanceTimer: number | null = null;
+  private stepCleanup: (() => void) | null = null;
 
   private onKeyDown = (e: KeyboardEvent) => {
-    if (this.closed) return;
+    if (this.closed || this.advancing) return;
     if (e.key === "Escape") {
       e.preventDefault();
       this.finish();
-    } else if (e.key === "ArrowRight" || e.key === "Enter") {
+    } else if (e.key === "ArrowRight") {
       e.preventDefault();
       this.next();
     } else if (e.key === "ArrowLeft") {
@@ -140,6 +141,11 @@ export class InteractiveTutorial {
   destroy(): void {
     if (this.closed) return;
     this.closed = true;
+    this.clearStepListeners();
+    if (this.advanceTimer !== null) {
+      window.clearTimeout(this.advanceTimer);
+      this.advanceTimer = null;
+    }
     window.removeEventListener("keydown", this.onKeyDown, true);
     window.removeEventListener("resize", this.onRelayout);
     window.removeEventListener("scroll", this.onRelayout, true);
@@ -150,6 +156,13 @@ export class InteractiveTutorial {
     this.cardEl = null;
   }
 
+  private clearStepListeners(): void {
+    if (this.stepCleanup) {
+      this.stepCleanup();
+      this.stepCleanup = null;
+    }
+  }
+
   private finish(): void {
     const dismiss = this.opts.allowDontShowAgain ? this.dontShowAgain : false;
     this.destroy();
@@ -157,6 +170,12 @@ export class InteractiveTutorial {
   }
 
   private next(): void {
+    this.clearStepListeners();
+    this.advancing = false;
+    if (this.advanceTimer !== null) {
+      window.clearTimeout(this.advanceTimer);
+      this.advanceTimer = null;
+    }
     if (this.index + 1 >= this.opts.steps.length) {
       this.finish();
       return;
@@ -166,9 +185,33 @@ export class InteractiveTutorial {
   }
 
   private prev(): void {
+    this.clearStepListeners();
+    this.advancing = false;
+    if (this.advanceTimer !== null) {
+      window.clearTimeout(this.advanceTimer);
+      this.advanceTimer = null;
+    }
     if (this.index <= 0) return;
     this.index -= 1;
     this.renderStep();
+  }
+
+  private triggerStepSuccess(): void {
+    if (this.closed || this.advancing || !this.cardEl) return;
+    this.advancing = true;
+    this.clearStepListeners();
+
+    this.spotlightEl?.addClass("is-success");
+    const badge = this.cardEl.createDiv({ cls: "ab-tour-success-overlay" });
+    const circle = badge.createDiv({ cls: "ab-tour-success-check" });
+    circle.setText("✓");
+
+    this.advanceTimer = window.setTimeout(() => {
+      this.advanceTimer = null;
+      if (this.closed) return;
+      this.spotlightEl?.removeClass("is-success");
+      this.next();
+    }, 650);
   }
 
   private findTarget(step: TutorialStep): HTMLElement | null {
@@ -182,6 +225,10 @@ export class InteractiveTutorial {
 
   private renderStep(): void {
     if (!this.cardEl || this.closed) return;
+    this.clearStepListeners();
+    this.advancing = false;
+    this.spotlightEl?.removeClass("is-success");
+
     const step = this.opts.steps[this.index];
     const total = this.opts.steps.length;
     const isFirst = this.index === 0;
@@ -190,26 +237,22 @@ export class InteractiveTutorial {
     this.cardEl.empty();
 
     const head = this.cardEl.createDiv({ cls: "ab-tour-head" });
-    const titleWrap = head.createDiv({ cls: "ab-tour-title-wrap" });
-    const iconBadge = titleWrap.createSpan({ cls: "ab-tour-icon-badge" });
-    setIcon(iconBadge, step.icon);
-    titleWrap.createSpan({ text: step.title, cls: "ab-tour-title" });
+    head.createSpan({ text: step.title, cls: "ab-tour-title" });
 
     const closeBtn = head.createEl("button", {
       type: "button",
-      cls: "clickable-icon ab-tour-close",
+      text: "×",
+      cls: "ab-tour-close",
       attr: { "aria-label": "閉じる" },
     });
-    setIcon(closeBtn, "x");
     closeBtn.addEventListener("click", () => this.finish());
 
     this.cardEl.createDiv({ text: step.body, cls: "ab-tour-body" });
 
-    if (step.tip) {
-      const tipEl = this.cardEl.createDiv({ cls: "ab-tour-tip" });
-      const tipIcon = tipEl.createSpan({ cls: "ab-tour-tip-icon" });
-      setIcon(tipIcon, "info");
-      tipEl.createSpan({ text: step.tip });
+    if (step.interactHint) {
+      this.cardEl.createDiv({ text: step.interactHint, cls: "ab-tour-hint" });
+    } else if (step.note) {
+      this.cardEl.createDiv({ text: step.note, cls: "ab-tour-note" });
     }
 
     if (this.opts.allowDontShowAgain) {
@@ -270,6 +313,20 @@ export class InteractiveTutorial {
         target.scrollIntoView({ behavior: "smooth", block: "center" });
         window.setTimeout(() => this.positionCurrentStep(), 240);
       }
+
+      if (step.interactEvent === "click") {
+        const handler = () => this.triggerStepSuccess();
+        target.addEventListener("click", handler, true);
+        this.stepCleanup = () => target.removeEventListener("click", handler, true);
+      } else if (step.interactEvent === "change-or-input") {
+        const handler = () => this.triggerStepSuccess();
+        target.addEventListener("change", handler, true);
+        target.addEventListener("input", handler, true);
+        this.stepCleanup = () => {
+          target.removeEventListener("change", handler, true);
+          target.removeEventListener("input", handler, true);
+        };
+      }
     }
     this.positionCurrentStep();
   }
@@ -309,7 +366,7 @@ export class InteractiveTutorial {
     this.cardEl.removeClass("is-centered");
     const cardRect = this.cardEl.getBoundingClientRect();
     const cardW = cardRect.width || Math.min(340, vw - margin * 2);
-    const cardH = cardRect.height || 200;
+    const cardH = cardRect.height || 180;
 
     const gap = 14;
     const spaceBelow = vh - (sTop + sHeight) - margin;

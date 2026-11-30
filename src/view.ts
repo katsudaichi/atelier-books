@@ -296,6 +296,13 @@ export class AtelierBooksView extends ItemView {
     this.registerEvent(this.app.vault.on("delete", () => this.scheduleRefresh()));
     this.registerEvent(this.app.vault.on("rename", () => this.scheduleRefresh()));
     this.registerEvent(this.app.metadataCache.on("changed", () => this.scheduleRefresh()));
+    this.registerEvent(
+      this.app.workspace.on("active-leaf-change", (leaf) => {
+        if (leaf === this.leaf) {
+          this.maybeAutoOpenTutorial(this.selectedBookPath ? "detail" : "shelf");
+        }
+      })
+    );
 
     this.setupScrollFocusGuard();
     this.setupOcrFileInput();
@@ -829,6 +836,10 @@ export class AtelierBooksView extends ItemView {
     tour.open();
   }
 
+  public resetAutoTutorial(scope: TutorialScope): void {
+    this.autoTutorialTriggered.delete(scope);
+  }
+
   private maybeAutoOpenTutorial(scope: TutorialScope): void {
     if (this.activeTutorial) return;
     if (this.autoTutorialTriggered.has(scope)) return;
@@ -986,14 +997,6 @@ export class AtelierBooksView extends ItemView {
     });
     setIcon(addBtn, "plus");
     addBtn.addEventListener("click", () => void this.createBlankBookObject());
-
-    const helpBtn = right.createEl("button", {
-      type: "button",
-      cls: "clickable-icon ab-help-btn",
-      attr: { "aria-label": "使い方チュートリアルを表示" },
-    });
-    setIcon(helpBtn, "help-circle");
-    helpBtn.addEventListener("click", () => this.startTutorial("shelf", false));
 
     // Expandable inline ISBN barcode scanner drawer right below the shelf toolbar
     const shelfScannerDrawer = container.createDiv({ cls: "ab-shelf-scanner-drawer" });
@@ -1463,14 +1466,6 @@ export class AtelierBooksView extends ItemView {
       const canvasFile = await this.repo.openOrCreateBookCanvas(book);
       await this.app.workspace.getLeaf("tab").openFile(canvasFile);
     });
-
-    const detailHelpBtn = navRight.createEl("button", {
-      type: "button",
-      cls: "clickable-icon ab-help-btn",
-      attr: { "aria-label": "使い方チュートリアルを表示" },
-    });
-    setIcon(detailHelpBtn, "help-circle");
-    detailHelpBtn.addEventListener("click", () => this.startTutorial("detail", false));
 
     const deleteBookBtn = navRight.createEl("button", {
       cls: "clickable-icon",

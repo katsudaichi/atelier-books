@@ -13,6 +13,7 @@ A book-per-directory bookshelf, reading excerpt manager, vertical/horizontal pag
 - **Vertical & Horizontal Page OCR（縦書き・横書きページスキャン）**: Scan book pages with your own Gemini API key (free tier available), select passages with touch drag, and insert directly with automatic page number extraction.
 - **Book Graph（書影グラフ）**: Force-directed graph linking book covers, tags, and excerpt nodes with adjustable physics sliders.
 - **Canvas Integration（Canvas連携）**: Insert multiple excerpts onto any Canvas via the native menu, with dog-ear styling and touch-friendly long-press drag.
+- **Interactive Video Tutorial（実物UI動画チュートリアル）**: Built-in offline PC & Mobile video walkthrough explaining every button on the Bookshelf and Book Detail screens.
 - **Shared Reading with Relay（共同読書・自動共有検出）**: Books whose folders are shared via **Relay** automatically display a shared badge and attach colored `#member` tags to new excerpts.
 
 ---
@@ -25,7 +26,7 @@ A book-per-directory bookshelf, reading excerpt manager, vertical/horizontal pag
 
 ### BRAT（審査中・先行導入）
 1. Install and enable the **BRAT** community plugin.
-2. In BRAT settings, click **Add Beta plugin** and paste this repository's GitHub URL.
+2. In BRAT settings, click **Add Beta plugin** and paste `https://github.com/katsudaichi/atelier-books`.
 3. Enable **Atelier Books** in Community plugins.
 
 ---
@@ -62,7 +63,7 @@ All network requests are initiated only by explicit user action (ISBN lookup or 
 
 ## Community Plugin Release Checklist（公開・申請手順）
 
-1. Create a public GitHub repository (e.g. `https://github.com/<your-username>/atelier-books`) and push this directory.
+1. Create a public GitHub repository (`https://github.com/katsudaichi/atelier-books`) and push this directory.
 2. Create a GitHub Release with tag `0.1.0` (matching `manifest.json`, **no `v` prefix**) and attach `manifest.json`, `main.js`, and `styles.css`.
 3. Fork [`obsidianmd/obsidian-releases`](https://github.com/obsidianmd/obsidian-releases), add the following entry to `community-plugins.json`, and open a Pull Request:
    ```json
@@ -71,7 +72,7 @@ All network requests are initiated only by explicit user action (ISBN lookup or 
      "name": "Atelier Books",
      "author": "Daichi",
      "description": "Book-per-directory bookshelf, excerpt manager, vertical and horizontal OCR, book graph, and Canvas integration.",
-     "repo": "<your-username>/atelier-books"
+     "repo": "katsudaichi/atelier-books"
    }
    ```
 

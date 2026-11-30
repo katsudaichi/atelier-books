@@ -890,7 +890,10 @@ export class AtelierBooksView extends ItemView {
       attr: { "data-tour": "shelf-tools" },
     });
 
-    const searchWrap = bar.createDiv({ cls: "ab-shelf-search-wrap" });
+    const searchWrap = bar.createDiv({
+      cls: "ab-shelf-search-wrap",
+      attr: { "data-tour": "shelf-search" },
+    });
     const searchBox = searchWrap.createDiv({ cls: "ab-search-box" });
     setIcon(searchBox.createSpan({ cls: "ab-search-icon" }), "search");
     const searchInput = searchBox.createEl("input", {
@@ -957,7 +960,10 @@ export class AtelierBooksView extends ItemView {
 
     const right = bar.createDiv({ cls: "ab-shelf-tools" });
 
-    const sortSelect = right.createEl("select", { cls: "ab-ghost-select" });
+    const sortSelect = right.createEl("select", {
+      cls: "ab-ghost-select",
+      attr: { "data-tour": "shelf-sort" },
+    });
     for (const [val, label] of BOOK_SORT_OPTIONS) {
       const opt = sortSelect.createEl("option", { value: val, text: label });
       if (val === this.shelfSort) opt.selected = true;
@@ -969,7 +975,7 @@ export class AtelierBooksView extends ItemView {
 
     const colsSelect = right.createEl("select", {
       cls: "ab-ghost-select ab-cols-select",
-      attr: { "aria-label": "横並びの冊数" },
+      attr: { "aria-label": "横並びの冊数", "data-tour": "shelf-cols" },
     });
     for (const n of this.getShelfColOptions()) {
       const opt = colsSelect.createEl("option", { value: String(n), text: String(n) });
@@ -1386,7 +1392,10 @@ export class AtelierBooksView extends ItemView {
     const excerpts = await this.repo.listExcerpts(book);
 
     const nav = container.createDiv({ cls: "ab-detail-nav" });
-    const backBtn = nav.createEl("button", { cls: "clickable-icon ab-back-btn" });
+    const backBtn = nav.createEl("button", {
+      cls: "clickable-icon ab-back-btn",
+      attr: { "data-tour": "detail-back" },
+    });
     setIcon(backBtn.createSpan(), "arrow-left");
     backBtn.createSpan({ text: "戻る" });
     backBtn.addEventListener("click", () => void this.openBook(null));
@@ -1469,7 +1478,7 @@ export class AtelierBooksView extends ItemView {
 
     const deleteBookBtn = navRight.createEl("button", {
       cls: "clickable-icon",
-      attr: { "aria-label": "この本を削除" },
+      attr: { "aria-label": "この本を削除", "data-tour": "detail-delete" },
     });
     setIcon(deleteBookBtn, "trash-2");
     deleteBookBtn.addEventListener("click", async () => {
@@ -1591,7 +1600,10 @@ export class AtelierBooksView extends ItemView {
       coverFileInput.click();
     });
 
-    const hmeta = header.createDiv({ cls: "ab-book-header-meta" });
+    const hmeta = header.createDiv({
+      cls: "ab-book-header-meta",
+      attr: { "data-tour": "detail-meta" },
+    });
 
     let metaSaveTimer: number | null = null;
     const scheduleMetaSave = (patch: Partial<BookRecord["meta"]>) => {
@@ -1875,7 +1887,10 @@ export class AtelierBooksView extends ItemView {
     });
 
     // Search & sort bar placed ABOVE new excerpt capture (same layout as Bookshelf, no filter tabs)
-    const searchBar = container.createDiv({ cls: "ab-detail-search-bar" });
+    const searchBar = container.createDiv({
+      cls: "ab-detail-search-bar",
+      attr: { "data-tour": "detail-excerpt-tools" },
+    });
     const searchBox = searchBar.createDiv({ cls: "ab-search-box" });
     setIcon(searchBox.createSpan({ cls: "ab-search-icon" }), "search");
     const qInput = searchBox.createEl("input", {

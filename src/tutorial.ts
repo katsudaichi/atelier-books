@@ -1,97 +1,126 @@
 import { Platform } from "obsidian";
+import {
+  TUTORIAL_VIDEO_MOBILE,
+  TUTORIAL_VIDEO_PC,
+  type TutorialMediaId,
+} from "./tutorial-media";
 
 export type TutorialScope = "shelf" | "detail";
-
-export type DemoKind =
-  | "welcome"
-  | "shelf-scan"
-  | "shelf-add"
-  | "shelf-tools"
-  | "shelf-graph"
-  | "detail-ocr"
-  | "detail-pin"
-  | "detail-share"
-  | "detail-canvas"
-  | "detail-cover"
-  | "detail-excerpt";
 
 export interface TutorialStep {
   selector?: string;
   title: string;
   body: string;
   note?: string;
-  demo: DemoKind;
+  media: TutorialMediaId;
 }
 
 export const SHELF_TUTORIAL_STEPS: TutorialStep[] = [
   {
-    title: "Atelier Books へようこそ",
-    body: "本棚・抜書き・AI OCR・Canvas・書影グラフを1つにまとめる読書管理プラグインです。",
-    note: "設定画面の「チュートリアル」からいつでも再表示できます。",
-    demo: "welcome",
+    title: "本棚ビュー（全体）",
+    body: "1冊＝1フォルダのMarkdownとして管理される本棚です。表紙をタップすると本の詳細画面が開き、抜書きやOCRが使えます。",
+    note: "設定画面の「チュートリアル」トグルからいつでも再表示できます。",
+    media: "shelf_overview",
+  },
+  {
+    selector: '[data-tour="shelf-search"]',
+    title: "検索バー",
+    body: "タイトル・著者・出版社・タグでリアルタイムに絞り込めます。表示された候補をタップするとその本を直接開けます。",
+    media: "shelf_search",
+  },
+  {
+    selector: '[data-tour="shelf-sort"]',
+    title: "並び替え・ドラッグ移動",
+    body: "自分で決めた順・登録日・タグ・著者・出版社・更新順で並び替え。「自分で決めた順」では表紙をドラッグして自由に移動できます。",
+    media: "shelf_sort",
+  },
+  {
+    selector: '[data-tour="shelf-cols"]',
+    title: "横並びの冊数",
+    body: "1行に表示する本の冊数を切り替えられます（PC：3〜8列／スマホ：2〜5列）。選んだ列数は端末ごとに自動保存されます。",
+    media: "shelf_cols",
   },
   {
     selector: '[data-tour="shelf-scan"]',
-    title: "バーコードで本を追加",
-    body: "裏表紙のISBNバーコードをカメラにかざすだけで、タイトル・著者・目次・書影を自動取得して本棚に追加します。",
-    demo: "shelf-scan",
+    title: "ISBNバーコードスキャン",
+    body: "本の裏表紙のバーコードをカメラにかざすだけで、タイトル・著者・出版社・目次・書影を自動取得して本棚の先頭に追加します。",
+    media: "shelf_scan",
   },
   {
     selector: '[data-tour="shelf-add"]',
-    title: "手動で本を追加",
-    body: "バーコードがない本や同人誌・PDFなどは、ここから空の本を作成して自由に登録できます。",
-    demo: "shelf-add",
+    title: "手動で本を追加（＋）",
+    body: "バーコードがない本や同人誌・PDFなどは、「＋」から空の本を作成してタイトルや書影を自由に登録できます。",
+    media: "shelf_add",
   },
   {
-    selector: '[data-tour="shelf-tools"]',
-    title: "検索・並び替え・列数調整",
-    body: "検索や並び替え、横並び冊数の変更ができます。「自分で決めた順」ではドラッグで自由に並べ替え可能です。",
-    demo: "shelf-tools",
-  },
-  {
-    title: "抜書き・AI OCR・書影グラフ",
-    body: "本をタップするとAI OCRや抜書き整理、Canvasが使えます。左リボンの「書影グラフ」から本同士のつながりも俯瞰できます。",
-    demo: "shelf-graph",
+    selector: '.side-dock-ribbon-action[aria-label="書影グラフを開く"]',
+    title: "書影グラフ",
+    body: "左リボン（またはコマンド）から「書影グラフ」を開くと、本・抜書き・タグのつながりを表紙付きで俯瞰できます。表紙クリックで本へ移動します。",
+    media: "shelf_graph",
   },
 ];
 
 export const DETAIL_TUTORIAL_STEPS: TutorialStep[] = [
   {
-    selector: '[data-tour="detail-ocr"]',
-    title: "AI OCRでページをスキャン",
-    body: "本のページを撮影するだけで、縦書き・斜め撮影・書き込みがあっても高精度にテキスト化し、ページ番号も自動認識します。",
-    note: "設定画面で無料の Gemini API キーを登録すると利用できます。",
-    demo: "detail-ocr",
+    selector: '[data-tour="detail-back"]',
+    title: "戻るボタン",
+    body: "本棚へ戻ります。直前のスクロール位置を覚えているため、本が増えても見ていた場所へそのまま戻れます。",
+    media: "detail_back",
   },
   {
     selector: '[data-tour="detail-pin"]',
-    title: "本棚の先頭にピン留め",
-    body: "今読んでいる本をピン留めすると、並び順に関係なく常に本棚の先頭に固定されます。",
-    demo: "detail-pin",
+    title: "ピン留めボタン",
+    body: "今読んでいる本をピン留めすると、どの並び順を選んでいても常に本棚の先頭に固定され、表紙右上にピンバッジが付きます。",
+    media: "detail_pin",
+  },
+  {
+    selector: '[data-tour="detail-ocr"]',
+    title: "AI OCRスキャン",
+    body: "ページを撮影するだけで縦書き・斜め撮影・書き込みも高精度にテキスト化し、ページ番号も自動認識。残したい箇所を選んで挿入できます。",
+    note: "設定画面で無料の Gemini API キーを登録すると利用できます。",
+    media: "detail_ocr",
   },
   {
     selector: '[data-tour="detail-share"]',
-    title: "共同読書（共有本モード）",
-    body: "Relay等で共有する本でONにすると、自分の抜書きに #表示名 タグが自動で付き、メンバーごとに色分け・絞り込みできます。",
-    demo: "detail-share",
+    title: "共有本モード（共同読書）",
+    body: "Relay等で共有する本でONにすると、自分の抜書きに #表示名 タグが自動で付きます。タグを押すとメンバーごとに絞り込めます。",
+    media: "detail_share",
   },
   {
     selector: '[data-tour="detail-canvas"]',
-    title: "Canvasで思考を整理",
-    body: "この本専用のCanvasを開き、抜書きカードを自由に配置したり線でつないだりして読書ノートを構造化できます。",
-    demo: "detail-canvas",
+    title: "Canvasボタン",
+    body: "この本専用のCanvasを開きます。抜書きカードを自由に並べたり線でつないだりして、本の構造や思考を整理できます。",
+    media: "detail_canvas",
+  },
+  {
+    selector: '[data-tour="detail-delete"]',
+    title: "削除ボタン",
+    body: "この本と中の抜書きをまとめてゴミ箱へ移動します。誤操作を防ぐため、必ず確認ダイアログが表示されます。",
+    media: "detail_delete",
   },
   {
     selector: '[data-tour="detail-cover"]',
     title: "書影の登録・四隅補正",
-    body: "書影をタップすると写真から表紙を登録できます。斜めに撮った表紙も四隅を指定してまっすぐ補正できます。",
-    demo: "detail-cover",
+    body: "表紙をタップすると写真から書影を登録できます。斜めに撮った表紙も4隅を指定してまっすぐ補正でき、変更時は古い画像も自動削除されます。",
+    media: "detail_cover",
+  },
+  {
+    selector: '[data-tour="detail-meta"]',
+    title: "書誌情報・ISBN・目次・タグ",
+    body: "タイトル・著者・出版社・タグはその場で直接編集できます。ISBN欄から書誌や目次の再取得も可能で、目次は抜書きの章補完に使われます。",
+    media: "detail_meta",
+  },
+  {
+    selector: '[data-tour="detail-excerpt-tools"]',
+    title: "抜書きの検索・並び替え",
+    body: "この本の中の抜書きをキーワードや #タグ で絞り込み。並び順はページ順・ドッグイヤー優先・新しい順などから選べます。",
+    media: "detail_excerpt_tools",
   },
   {
     selector: '[data-tour="detail-add-excerpt"]',
-    title: "抜書き・メモを追加",
-    body: "ここから抜書きや感想を追加できます。ページ番号や章（目次から自動補完）、ドッグイヤー、#タグで素早く整理できます。",
-    demo: "detail-excerpt",
+    title: "抜書き追加（＋）とカード操作",
+    body: "「＋」で新規抜書きを追加。章に数字を入れると目次から自動補完されます。右上角タップでドッグイヤー、各ボタンで出典付きコピー・削除もできます。",
+    media: "detail_add_excerpt",
   },
 ];
 
@@ -102,211 +131,32 @@ export interface TutorialOptions {
   onFinish: (dontShowAgain: boolean) => void;
 }
 
-function isMobileDevice(): boolean {
-  return Platform.isMobile || Platform.isMobileApp || document.body.classList.contains("is-mobile") || window.innerWidth <= 640;
+const blobUrlCache = new Map<string, string>();
+
+function getVideoBlobUrl(mediaId: TutorialMediaId, mobile: boolean): string {
+  const key = `${mobile ? "m" : "p"}:${mediaId}`;
+  const cached = blobUrlCache.get(key);
+  if (cached) return cached;
+
+  const b64 = mobile ? TUTORIAL_VIDEO_MOBILE[mediaId] : TUTORIAL_VIDEO_PC[mediaId];
+  const bin = window.atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: "video/mp4" });
+  const url = URL.createObjectURL(blob);
+  blobUrlCache.set(key, url);
+  return url;
 }
 
-function renderDemoVisual(stage: HTMLElement, kind: DemoKind, mobile: boolean): void {
-  stage.empty();
-  stage.toggleClass("is-mobile-frame", mobile);
-  stage.toggleClass("is-desktop-frame", !mobile);
-
-  const device = stage.createDiv({ cls: `ab-demo-device ${mobile ? "is-phone" : "is-pc"}` });
-  if (mobile) {
-    device.createDiv({ cls: "ab-demo-notch" });
-  } else {
-    const topbar = device.createDiv({ cls: "ab-demo-winbar" });
-    topbar.createSpan({ cls: "ab-demo-win-dot" });
-    topbar.createSpan({ cls: "ab-demo-win-dot" });
-    topbar.createSpan({ cls: "ab-demo-win-dot" });
-  }
-
-  const screen = device.createDiv({ cls: `ab-demo-screen ab-demo-${kind}` });
-
-  switch (kind) {
-    case "welcome": {
-      const cols = mobile ? 3 : 5;
-      const grid = screen.createDiv({ cls: "ab-demo-grid" });
-      grid.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
-      const count = mobile ? 6 : 10;
-      for (let i = 0; i < count; i++) {
-        const b = grid.createDiv({ cls: `ab-demo-book c-${(i % 5) + 1}` });
-        b.style.animationDelay = `${i * 70}ms`;
-      }
-      break;
-    }
-
-    case "shelf-scan": {
-      const scanArea = screen.createDiv({ cls: "ab-demo-scan-box" });
-      const barcode = scanArea.createDiv({ cls: "ab-demo-barcode" });
-      for (let i = 0; i < 11; i++) {
-        barcode.createSpan({ cls: `ab-demo-bar w-${(i % 3) + 1}` });
-      }
-      scanArea.createDiv({ cls: "ab-demo-laser" });
-
-      const shelf = screen.createDiv({ cls: "ab-demo-mini-shelf" });
-      shelf.createDiv({ cls: "ab-demo-book c-accent ab-demo-pop-book" });
-      shelf.createDiv({ cls: "ab-demo-book c-2" });
-      shelf.createDiv({ cls: "ab-demo-book c-3" });
-      if (!mobile) {
-        shelf.createDiv({ cls: "ab-demo-book c-4" });
-        shelf.createDiv({ cls: "ab-demo-book c-5" });
-      }
-      break;
-    }
-
-    case "shelf-add": {
-      const top = screen.createDiv({ cls: "ab-demo-mini-toolbar" });
-      top.createSpan({ cls: "ab-demo-pill-bar" });
-      top.createSpan({ text: "+", cls: "ab-demo-plus-btn" });
-
-      const card = screen.createDiv({ cls: "ab-demo-new-book-card" });
-      card.createDiv({ cls: "ab-demo-new-cover" });
-      const lines = card.createDiv({ cls: "ab-demo-new-lines" });
-      lines.createDiv({ cls: "ab-demo-type-line l-1" });
-      lines.createDiv({ cls: "ab-demo-type-line l-2" });
-      break;
-    }
-
-    case "shelf-tools": {
-      const bar = screen.createDiv({ cls: "ab-demo-mini-toolbar" });
-      const search = bar.createDiv({ cls: "ab-demo-search-pill" });
-      search.createSpan({ cls: "ab-demo-search-caret" });
-      bar.createSpan({ cls: "ab-demo-sort-pill" });
-
-      const row = screen.createDiv({ cls: "ab-demo-reorder-row" });
-      row.createDiv({ cls: "ab-demo-book c-1 ab-demo-swap-a" });
-      row.createDiv({ cls: "ab-demo-book c-accent ab-demo-swap-b" });
-      row.createDiv({ cls: "ab-demo-book c-3" });
-      if (!mobile) {
-        row.createDiv({ cls: "ab-demo-book c-4" });
-      }
-      break;
-    }
-
-    case "shelf-graph": {
-      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("viewBox", "0 0 200 100");
-      svg.setAttribute("class", "ab-demo-graph-svg");
-      const edges: Array<[number, number, number, number]> = [
-        [100, 50, 42, 26],
-        [100, 50, 156, 28],
-        [100, 50, 50, 78],
-        [100, 50, 152, 76],
-        [42, 26, 50, 78],
-      ];
-      for (const [x1, y1, x2, y2] of edges) {
-        const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
-        line.setAttribute("x1", String(x1));
-        line.setAttribute("y1", String(y1));
-        line.setAttribute("x2", String(x2));
-        line.setAttribute("y2", String(y2));
-        line.setAttribute("class", "ab-demo-graph-edge");
-        svg.appendChild(line);
-      }
-      const nodes: Array<[number, number, number, string]> = [
-        [100, 50, 10, "is-main"],
-        [42, 26, 7, "is-n1"],
-        [156, 28, 7, "is-n2"],
-        [50, 78, 6, "is-n3"],
-        [152, 76, 6, "is-n4"],
-      ];
-      for (const [cx, cy, r, cls] of nodes) {
-        const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-        c.setAttribute("cx", String(cx));
-        c.setAttribute("cy", String(cy));
-        c.setAttribute("r", String(r));
-        c.setAttribute("class", `ab-demo-graph-node ${cls}`);
-        svg.appendChild(c);
-      }
-      screen.appendChild(svg);
-      break;
-    }
-
-    case "detail-ocr": {
-      const wrap = screen.createDiv({ cls: "ab-demo-ocr-wrap" });
-      const page = wrap.createDiv({ cls: "ab-demo-vpage" });
-      for (let i = 0; i < 4; i++) {
-        page.createDiv({ cls: "ab-demo-vline" });
-      }
-      page.createDiv({ cls: "ab-demo-ocr-beam" });
-
-      const out = wrap.createDiv({ cls: "ab-demo-ocr-out" });
-      out.createDiv({ text: "p.42", cls: "ab-demo-ocr-page" });
-      out.createDiv({ cls: "ab-demo-stream-line s-1" });
-      out.createDiv({ cls: "ab-demo-stream-line s-2" });
-      out.createDiv({ cls: "ab-demo-stream-line s-3" });
-      break;
-    }
-
-    case "detail-pin": {
-      const row = screen.createDiv({ cls: "ab-demo-pin-row" });
-      const b1 = row.createDiv({ cls: "ab-demo-book c-accent ab-demo-pin-book" });
-      b1.createSpan({ cls: "ab-demo-pin-dot" });
-      row.createDiv({ cls: "ab-demo-book c-2 ab-demo-pin-other" });
-      row.createDiv({ cls: "ab-demo-book c-3" });
-      if (!mobile) {
-        row.createDiv({ cls: "ab-demo-book c-4" });
-      }
-      break;
-    }
-
-    case "detail-share": {
-      const list = screen.createDiv({ cls: "ab-demo-share-list" });
-      const c1 = list.createDiv({ cls: "ab-demo-share-card s-a" });
-      c1.createDiv({ cls: "ab-demo-mini-line w-80" });
-      c1.createSpan({ text: "#あなた", cls: "ab-demo-tag is-purple" });
-
-      const c2 = list.createDiv({ cls: "ab-demo-share-card s-b" });
-      c2.createDiv({ cls: "ab-demo-mini-line w-70" });
-      c2.createSpan({ text: "#メンバー", cls: "ab-demo-tag is-blue" });
-      break;
-    }
-
-    case "detail-canvas": {
-      const board = screen.createDiv({ cls: "ab-demo-canvas-board" });
-      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("viewBox", "0 0 180 86");
-      svg.setAttribute("class", "ab-demo-canvas-svg");
-      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-      path.setAttribute("d", "M 64 30 C 90 30, 90 56, 116 56");
-      path.setAttribute("class", "ab-demo-canvas-line");
-      svg.appendChild(path);
-      board.appendChild(svg);
-
-      const n1 = board.createDiv({ cls: "ab-demo-cnode n-1" });
-      n1.createDiv({ cls: "ab-demo-mini-line w-80" });
-      n1.createDiv({ cls: "ab-demo-mini-line w-55" });
-
-      const n2 = board.createDiv({ cls: "ab-demo-cnode n-2" });
-      n2.createDiv({ cls: "ab-demo-mini-line w-75" });
-      n2.createDiv({ cls: "ab-demo-mini-line w-50" });
-      break;
-    }
-
-    case "detail-cover": {
-      const crop = screen.createDiv({ cls: "ab-demo-crop-stage" });
-      const quad = crop.createDiv({ cls: "ab-demo-crop-quad" });
-      quad.createSpan({ cls: "ab-demo-handle h-tl" });
-      quad.createSpan({ cls: "ab-demo-handle h-tr" });
-      quad.createSpan({ cls: "ab-demo-handle h-bl" });
-      quad.createSpan({ cls: "ab-demo-handle h-br" });
-      break;
-    }
-
-    case "detail-excerpt": {
-      const wrap = screen.createDiv({ cls: "ab-demo-excerpt-wrap" });
-      const card = wrap.createDiv({ cls: "ab-demo-excerpt-card" });
-      card.createDiv({ cls: "ab-demo-dogear" });
-      const meta = card.createDiv({ cls: "ab-demo-excerpt-meta" });
-      meta.createSpan({ text: "p.128", cls: "ab-demo-excerpt-page" });
-      meta.createSpan({ text: "第2章", cls: "ab-demo-excerpt-ch" });
-      card.createDiv({ cls: "ab-demo-stream-line s-1" });
-      card.createDiv({ cls: "ab-demo-stream-line s-2" });
-      card.createSpan({ text: "#メモ", cls: "ab-demo-tag is-purple" });
-      break;
-    }
-  }
+function isMobileDevice(): boolean {
+  return (
+    Platform.isMobile ||
+    Platform.isMobileApp ||
+    document.body.classList.contains("is-mobile") ||
+    window.innerWidth <= 640
+  );
 }
 
 export class InteractiveTutorial {
@@ -391,7 +241,9 @@ export class InteractiveTutorial {
 
   private findTarget(step: TutorialStep): HTMLElement | null {
     if (!step.selector) return null;
-    const el = this.opts.rootEl.querySelector<HTMLElement>(step.selector);
+    const el =
+      this.opts.rootEl.querySelector<HTMLElement>(step.selector) ??
+      document.querySelector<HTMLElement>(step.selector);
     if (!el) return null;
     const rect = el.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
@@ -405,8 +257,11 @@ export class InteractiveTutorial {
     const total = this.opts.steps.length;
     const isFirst = this.index === 0;
     const isLast = this.index === total - 1;
+    const mobile = isMobileDevice();
 
     this.cardEl.empty();
+    this.cardEl.toggleClass("is-mobile", mobile);
+    this.cardEl.toggleClass("is-desktop", !mobile);
 
     const head = this.cardEl.createDiv({ cls: "ab-tour-head" });
     head.createSpan({ text: step.title, cls: "ab-tour-title" });
@@ -419,8 +274,29 @@ export class InteractiveTutorial {
     });
     closeBtn.addEventListener("click", () => this.finish());
 
-    const demoStage = this.cardEl.createDiv({ cls: "ab-tour-demo" });
-    renderDemoVisual(demoStage, step.demo, isMobileDevice());
+    const mediaWrap = this.cardEl.createDiv({
+      cls: `ab-tour-media ${mobile ? "is-mobile" : "is-pc"}`,
+    });
+    const video = mediaWrap.createEl("video", {
+      cls: "ab-tour-video",
+      attr: {
+        autoplay: "",
+        loop: "",
+        muted: "",
+        playsinline: "",
+        "webkit-playsinline": "",
+        disablePictureInPicture: "",
+      },
+    });
+    video.muted = true;
+    video.loop = true;
+    video.autoplay = true;
+    video.playsInline = true;
+    video.src = getVideoBlobUrl(step.media, mobile);
+    video.addEventListener("loadeddata", () => this.positionCurrentStep(), { once: true });
+    void video.play().catch(() => {
+      // Autoplay fallback handled by browser
+    });
 
     this.cardEl.createDiv({ text: step.body, cls: "ab-tour-body" });
 
@@ -497,7 +373,7 @@ export class InteractiveTutorial {
 
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const margin = 12;
+    const margin = 10;
 
     if (!target) {
       this.spotlightEl.style.display = "none";
@@ -524,23 +400,31 @@ export class InteractiveTutorial {
 
     this.cardEl.removeClass("is-centered");
     const cardRect = this.cardEl.getBoundingClientRect();
-    const cardW = cardRect.width || Math.min(340, vw - margin * 2);
-    const cardH = cardRect.height || 300;
+    const cardW = cardRect.width || Math.min(352, vw - margin * 2);
+    const cardH = cardRect.height || 360;
 
-    const gap = 12;
+    const gap = 10;
     const spaceBelow = vh - (sTop + sHeight) - margin;
     const spaceAbove = sTop - margin;
+    const spaceRight = vw - (sLeft + sWidth) - margin;
 
     let top: number;
-    if (spaceBelow >= cardH + gap || spaceBelow >= spaceAbove) {
-      top = Math.min(vh - cardH - margin, sTop + sHeight + gap);
-    } else {
-      top = Math.max(margin, sTop - cardH - gap);
-    }
-    top = Math.max(margin, Math.min(vh - cardH - margin, top));
+    let left: number;
 
-    const idealLeft = sLeft + sWidth / 2 - cardW / 2;
-    const left = Math.max(margin, Math.min(vw - cardW - margin, idealLeft));
+    // If spotlighted target is on the far-left ribbon (e.g. Book Graph icon), place card to its right!
+    if (sWidth < 60 && sLeft < 60 && spaceRight >= cardW + gap) {
+      left = sLeft + sWidth + gap;
+      top = Math.max(margin, Math.min(vh - cardH - margin, sTop + sHeight / 2 - cardH / 2));
+    } else {
+      if (spaceBelow >= cardH + gap || spaceBelow >= spaceAbove) {
+        top = Math.min(vh - cardH - margin, sTop + sHeight + gap);
+      } else {
+        top = Math.max(margin, sTop - cardH - gap);
+      }
+      top = Math.max(margin, Math.min(vh - cardH - margin, top));
+      const idealLeft = sLeft + sWidth / 2 - cardW / 2;
+      left = Math.max(margin, Math.min(vw - cardW - margin, idealLeft));
+    }
 
     this.cardEl.style.top = `${Math.round(top)}px`;
     this.cardEl.style.left = `${Math.round(left)}px`;

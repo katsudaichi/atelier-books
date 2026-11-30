@@ -3279,3 +3279,7 @@ body:not(.is-mobile) .modal.ab-cam-modal .modal-close-button {
 .ab-tour-btn.is-primary:hover {
   opacity: 0.92;
 }
+
+.ab-cn-hidden {
+  display: none !important;
+}

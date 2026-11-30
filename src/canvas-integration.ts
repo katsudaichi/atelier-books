@@ -149,9 +149,7 @@ function decorateCanvasExcerptNodes(
       ".inline-title, .metadata-container, .frontmatter-container, .metadata-properties-heading, .metadata-content";
     const hiddenTargets = nodeEl.querySelectorAll<HTMLElement>(hideSelectors);
     for (const el of Array.from(hiddenTargets)) {
-      if (el.style.display !== "none") {
-        el.style.setProperty("display", "none", "important");
-      }
+      el.classList.add("ab-cn-hidden");
     }
 
     // Physical top-right dog-ear corner element
@@ -166,14 +164,14 @@ function decorateCanvasExcerptNodes(
 
     const hideAndAlign = () => {
       for (const el of Array.from(nodeEl.querySelectorAll<HTMLElement>(hideSelectors))) {
-        el.style.setProperty("display", "none", "important");
+        el.classList.add("ab-cn-hidden");
       }
       // Also hide any leading empty `.cm-line` right after hidden YAML frontmatter
       const lines = Array.from(nodeEl.querySelectorAll<HTMLElement>(".markdown-source-view.mod-cm6 .cm-content > .cm-line"));
       for (const line of lines) {
         if (line.classList.contains("HyperMD-frontmatter")) continue;
         if ((line.textContent ?? "").trim() === "") {
-          line.style.setProperty("display", "none", "important");
+          line.classList.add("ab-cn-hidden");
         }
         break;
       }

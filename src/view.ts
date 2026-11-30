@@ -395,11 +395,12 @@ export class AtelierBooksView extends ItemView {
       onEngineUsed: (engine) => this.onOcrEngineUsed?.(engine),
       onInsert: ({ text, pageNumber }) => {
         if (targetEditor) {
-          const existing = targetEditor.getValue().trim();
-          targetEditor.insertText(existing ? `\n${text}` : text);
+          // Set page number FIRST so draft creation immediately captures the detected page!
           if (pageNumber && targetPageSetter) {
             targetPageSetter(pageNumber);
           }
+          const existing = targetEditor.getValue().trim();
+          targetEditor.insertText(existing ? `\n${text}` : text);
           this.focusedEditor = targetEditor;
           this.lastFocusedEditor = targetEditor;
           return;
@@ -2108,10 +2109,18 @@ export class AtelierBooksView extends ItemView {
         if (!pageInput.value.trim() && p) {
           pageInput.value = p;
           syncDraftPagePrefix();
+          currentPage = pageInput.value.trim();
           if (savedRecord) {
             savedRecord.page = currentPage;
             this.markSelfMutation();
             void this.repo.updateExcerptMeta(savedRecord, { page: currentPage });
+          } else if (creatingPromise) {
+            const pVal = currentPage;
+            void creatingPromise.then((rec) => {
+              rec.page = pVal;
+              this.markSelfMutation();
+              return this.repo.updateExcerptMeta(rec, { page: pVal });
+            });
           }
         }
       };

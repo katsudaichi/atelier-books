@@ -260,8 +260,8 @@ export class BooksRepository {
       const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
       const body = stripFrontmatter(raw);
       const entryType: EntryType = fm.type === "memo" || fm.entryType === "memo" ? "memo" : "excerpt";
-      const page = fm.page !== undefined && fm.page !== null ? String(fm.page).trim() : "";
-      const chapter = fm.chapter !== undefined && fm.chapter !== null ? String(fm.chapter).trim() : "";
+      let page = fm.page !== undefined && fm.page !== null ? String(fm.page).trim() : "";
+      let chapter = fm.chapter !== undefined && fm.chapter !== null ? String(fm.chapter).trim() : "";
 
       const fmTags = parseTags(fm.tags);
       const inlineTags = extractInlineTags(body);
@@ -269,14 +269,31 @@ export class BooksRepository {
       const linkedTargets = extractWikilinks(body);
       let orderVal: number | null =
         typeof fm.order === "number" && Number.isFinite(fm.order) ? fm.order : null;
-      if (orderVal === null && raw.startsWith("---")) {
+      if (raw.startsWith("---") && (orderVal === null || !page || !chapter)) {
         const endFm = raw.indexOf("\n---", 3);
         if (endFm !== -1) {
           const fmBlock = raw.slice(3, endFm);
-          const m = fmBlock.match(/^order:\s*(-?\d+(?:\.\d+)?)\s*$/m);
-          if (m) {
-            const parsed = Number(m[1]);
-            if (Number.isFinite(parsed)) orderVal = parsed;
+          const parseRawYamlStr = (key: string): string => {
+            const m = fmBlock.match(new RegExp(`^${key}:\\s*(.+)\\s*$`, "m"));
+            if (!m) return "";
+            let v = m[1].trim();
+            if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+              try {
+                v = JSON.parse(v);
+              } catch {
+                v = v.slice(1, -1);
+              }
+            }
+            return v.trim();
+          };
+          if (!page) page = parseRawYamlStr("page");
+          if (!chapter) chapter = parseRawYamlStr("chapter");
+          if (orderVal === null) {
+            const m = fmBlock.match(/^order:\s*(-?\d+(?:\.\d+)?)\s*$/m);
+            if (m) {
+              const parsed = Number(m[1]);
+              if (Number.isFinite(parsed)) orderVal = parsed;
+            }
           }
         }
       }

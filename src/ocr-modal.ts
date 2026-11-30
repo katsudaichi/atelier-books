@@ -50,10 +50,18 @@ export class OcrScanModal extends Modal {
   private onSelectionChangeBound = () => this.handleSelectionChange();
   private onResizeBound = () => this.fitVerticalFontSize();
 
+  // Inline mobile camera stage state (seamlessly transitions inside the SAME modal without close/reopen!)
+  private activeFile: File | null = null;
+  private camStream: MediaStream | null = null;
+  private camVideoEl: HTMLVideoElement | null = null;
+  private camCapturing = false;
+  private closed = false;
+
   constructor(
     app: App,
     private options: {
-      file: File;
+      file?: File;
+      bookTitle?: string;
       geminiApiKey: string;
       visionApiKey: string;
       ellipsis: string;
@@ -65,19 +73,24 @@ export class OcrScanModal extends Modal {
   }
 
   onOpen(): void {
+    this.closed = false;
     this.modalEl.addClass("ab-ocr-modal");
     this.contentEl.empty();
     this.contentEl.addClass("ab-ocr-content");
-    this.photoUrl = URL.createObjectURL(this.options.file);
 
     document.addEventListener("selectionchange", this.onSelectionChangeBound);
     window.addEventListener("resize", this.onResizeBound);
 
-    this.renderLoading();
-    void this.runScan();
+    if (this.options.file) {
+      this.startScanWithFile(this.options.file);
+    } else {
+      this.renderCameraStage();
+    }
   }
 
   onClose(): void {
+    this.closed = true;
+    this.stopCameraStream();
     document.removeEventListener("selectionchange", this.onSelectionChangeBound);
     window.removeEventListener("resize", this.onResizeBound);
     if (this.photoUrl) {
@@ -91,21 +104,191 @@ export class OcrScanModal extends Modal {
     this.photoWrapEl = null;
   }
 
+  private startScanWithFile(file: File): void {
+    this.stopCameraStream();
+    this.activeFile = file;
+    if (this.photoUrl) {
+      URL.revokeObjectURL(this.photoUrl);
+    }
+    this.photoUrl = URL.createObjectURL(file);
+    this.renderLoading();
+    void this.runScan(file);
+  }
+
+  private renderCameraStage(): void {
+    const el = this.contentEl;
+    el.empty();
+
+    const header = el.createDiv({ cls: "ab-ocr-header" });
+    header.createDiv({
+      cls: "ab-cam-header-title",
+      text: this.options.bookTitle || "ページをスキャン",
+    });
+
+    const stage = el.createDiv({ cls: "ab-cam-stage" });
+
+    const video = stage.createEl("video", { cls: "ab-cam-video" });
+    video.muted = true;
+    video.playsInline = true;
+    video.autoplay = true;
+    video.setAttribute("playsinline", "true");
+    this.camVideoEl = video;
+
+    const statusEl = stage.createDiv({ cls: "ab-cam-status", text: "カメラを起動中…" });
+
+    const fileInput = stage.createEl("input", {
+      type: "file",
+      attr: { accept: "image/*" },
+      cls: "ab-cam-file-input",
+    });
+    fileInput.addEventListener("change", () => {
+      const f = fileInput.files?.[0];
+      fileInput.value = "";
+      if (!f) return;
+      this.startScanWithFile(f);
+    });
+
+    const bottomBar = stage.createDiv({ cls: "ab-cam-bottombar" });
+
+    const galleryBtn = bottomBar.createEl("button", {
+      type: "button",
+      cls: "ab-cam-gallery-btn",
+      attr: { "aria-label": "写真ライブラリから選択" },
+    });
+    setIcon(galleryBtn, "image");
+    galleryBtn.addEventListener("click", () => fileInput.click());
+
+    const shutterBtn = bottomBar.createEl("button", {
+      type: "button",
+      cls: "ab-cam-shutter-btn",
+      attr: { "aria-label": "撮影してスキャン" },
+    });
+    shutterBtn.createDiv({ cls: "ab-cam-shutter-inner" });
+    shutterBtn.addEventListener("click", () => void this.captureCameraFrame());
+
+    bottomBar.createDiv({ cls: "ab-cam-spacer" });
+
+    void this.startCameraStream(statusEl);
+  }
+
+  private async startCameraStream(statusEl: HTMLElement): Promise<void> {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      statusEl.setText("カメラを利用できません。左下のボタンから写真を選択してください。");
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: "environment" },
+          width: { ideal: 2560 },
+          height: { ideal: 1920 },
+        },
+        audio: false,
+      });
+      if (this.closed || this.activeFile) {
+        this.stopTracks(stream);
+        return;
+      }
+      this.camStream = stream;
+      if (this.camVideoEl) {
+        this.camVideoEl.srcObject = stream;
+        await this.camVideoEl.play().catch(() => undefined);
+      }
+      statusEl.style.display = "none";
+    } catch {
+      statusEl.setText("カメラを起動できませんでした。左下のボタンから写真を選択してください。");
+    }
+  }
+
+  private async captureCameraFrame(): Promise<void> {
+    if (this.camCapturing) return;
+    const video = this.camVideoEl;
+    if (!video || video.videoWidth <= 0 || video.videoHeight <= 0) {
+      new Notice("カメラの準備ができるまで少しお待ちください");
+      return;
+    }
+    this.camCapturing = true;
+    try {
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const rect = video.getBoundingClientRect();
+      const videoAspect = vw / vh;
+      const boxAspect = rect.width / Math.max(1, rect.height);
+
+      let sx = 0;
+      let sy = 0;
+      let sw = vw;
+      let sh = vh;
+      if (videoAspect > boxAspect) {
+        sw = Math.max(1, Math.round(vh * boxAspect));
+        sx = Math.max(0, Math.round((vw - sw) / 2));
+      } else if (videoAspect < boxAspect) {
+        sh = Math.max(1, Math.round(vw / boxAspect));
+        sy = Math.max(0, Math.round((vh - sh) / 2));
+      }
+
+      const canvas = document.createElement("canvas");
+      canvas.width = sw;
+      canvas.height = sh;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
+
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), "image/jpeg", 0.92)
+      );
+      if (!blob) {
+        new Notice("画像のキャプチャに失敗しました");
+        return;
+      }
+      const file = new File([blob], `ocr-capture-${Date.now()}.jpg`, { type: "image/jpeg" });
+      this.startScanWithFile(file);
+    } finally {
+      this.camCapturing = false;
+    }
+  }
+
+  private stopTracks(stream: MediaStream | null): void {
+    stream?.getTracks().forEach((t) => {
+      try {
+        t.stop();
+      } catch {
+        // ignore
+      }
+    });
+  }
+
+  private stopCameraStream(): void {
+    this.stopTracks(this.camStream);
+    this.camStream = null;
+    if (this.camVideoEl) {
+      this.camVideoEl.pause();
+      this.camVideoEl.srcObject = null;
+      this.camVideoEl = null;
+    }
+  }
+
   private renderLoading(): void {
     const el = this.contentEl;
     el.empty();
+    const header = el.createDiv({ cls: "ab-ocr-header" });
+    header.createDiv({
+      cls: "ab-cam-header-title",
+      text: this.options.bookTitle || "ページを読み取り中…",
+    });
     const box = el.createDiv({ cls: "ab-ocr-loading" });
     const icon = box.createSpan({ cls: "ab-ocr-spinner" });
     setIcon(icon, "loader-2");
     box.createDiv({ text: "ページを読み取り中…", cls: "ab-ocr-loading-text" });
   }
 
-  private async runScan(): Promise<void> {
+  private async runScan(file: File): Promise<void> {
     try {
-      const { result: scanned, engine, fellBack } = await scanBookPage(this.options.file, {
+      const { result: scanned, engine, fellBack } = await scanBookPage(file, {
         geminiApiKey: this.options.geminiApiKey,
         visionApiKey: this.options.visionApiKey,
       });
+      if (this.closed) return;
       this.options.onEngineUsed?.(engine);
       if (fellBack) {
         new Notice("Gemini制限のためCloud Visionで読み取りました");
@@ -123,6 +306,7 @@ export class OcrScanModal extends Modal {
       this.showingPhoto = false;
       this.renderPageSelector();
     } catch (err) {
+      if (this.closed) return;
       console.error(err);
       new Notice(err instanceof Error ? err.message : "スキャンに失敗しました");
       this.close();

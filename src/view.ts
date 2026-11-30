@@ -9,7 +9,6 @@ import {
 import { isValidIsbn, lookupBookByIsbn, normalizeIsbn } from "./isbn";
 import { startInlineIsbnScanner, type InlineIsbnScannerHandle } from "./isbn-scanner";
 import { createLiveMarkdownEditor, type LiveEditorHandle } from "./live-editor";
-import { OcrCameraModal } from "./ocr-camera-modal";
 import { OcrScanModal } from "./ocr-modal";
 import { attachSmoothGridReorder, attachSmoothReorder } from "./reorder";
 import type { BooksRepository } from "./repository";
@@ -332,17 +331,8 @@ export class AtelierBooksView extends ItemView {
     }
     this.ocrTargetMode = mode;
     if (Platform.isMobile) {
-      this.isPickingFile = true;
-      new OcrCameraModal(this.app, {
-        bookTitle: this.activeBookForAttach?.meta.title,
-        onImageCaptured: (file) => {
-          this.isPickingFile = false;
-          this.launchOcrModal(file);
-        },
-        onCancel: () => {
-          this.isPickingFile = false;
-        },
-      }).open();
+      // Single unified modal: starts in live camera stage and seamlessly switches in-place to OCR result!
+      this.launchOcrModal(undefined);
       return;
     }
     if (!this.ocrFileInputEl) return;
@@ -379,7 +369,7 @@ export class AtelierBooksView extends ItemView {
     this.triggerOcrScan("new-card");
   }
 
-  private launchOcrModal(file: File): void {
+  private launchOcrModal(file?: File): void {
     const settings = this.getSettings();
     const targetMode = this.ocrTargetMode;
     const rawTarget = targetMode === "editor" ? (this.focusedEditor ?? this.lastFocusedEditor) : null;
@@ -389,6 +379,7 @@ export class AtelierBooksView extends ItemView {
 
     new OcrScanModal(this.app, {
       file,
+      bookTitle: book?.meta.title,
       geminiApiKey: settings.geminiApiKey,
       visionApiKey: settings.googleVisionApiKey,
       ellipsis: settings.ocrEllipsis || " |...| ",

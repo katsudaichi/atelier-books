@@ -76,8 +76,8 @@ interface ServiceAccountJson {
   token_uri?: string;
 }
 
-const MAX_IMAGE_DIM = 1600;
-const JPEG_QUALITY = 0.84;
+const MAX_IMAGE_DIM = 2200;
+const JPEG_QUALITY = 0.90;
 
 let cachedBearerToken: { token: string; expiresAt: number; email: string } | null = null;
 
@@ -450,8 +450,8 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
     for (const g of bestPageComp) pageNumGlyphSet.add(g);
   }
 
-  // Filter tiny furigana/ruby while preserving normal punctuation & rotated Latin letters
-  const minRubyThreshold = bodySize * 0.62;
+  // Filter only tiny furigana/ruby while keeping ALL legitimate body hiragana/small-kana/Latin letters intact
+  const minRubyThreshold = bodySize * 0.50;
   const punctRe = /^[。、.,「」『』（）()・ー―…！？!?：:；;'"’”\-–—]$/;
   const smallKanaRe = /^[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヶヵ]$/;
   const latinRe = /^[A-Za-z0-9]$/;
@@ -460,7 +460,7 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
     const size = Math.max(g.w, g.h);
     if (latinRe.test(g.text)) return size >= bodySize * 0.34;
     if (punctRe.test(g.text)) return size >= bodySize * 0.24;
-    if (smallKanaRe.test(g.text)) return size >= bodySize * 0.52;
+    if (smallKanaRe.test(g.text)) return size >= bodySize * 0.45;
     return size >= minRubyThreshold;
   });
 
@@ -582,20 +582,64 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
   // Sort clusters in authentic reading order (right->left for vertical, top->bottom for horizontal)
   clusters.sort((a, b) => (mode === "vertical" ? b.axisMean - a.axisMean : a.axisMean - b.axisMean));
 
-  // 4. Prune tiny gutter ruby / footnote marker clusters sitting between regular body columns
-  const substantialClusters = clusters.filter((c) => c.items.length >= 6);
+  // 4. Split a cluster if a separate bold heading or multiple gutter footnotes sit in the same column with a wide gap (> 1.85 * bodySize)
+  // Running split BEFORE gutter pruning ensures stacked footnotes like (2), (3), (5) in the same gutter split apart and get pruned cleanly!
+  const splitClusters: Cluster[] = [];
+  for (const c of clusters) {
+    if (c.items.length < 2) {
+      splitClusters.push(c);
+      continue;
+    }
+    let curGroup: RawGlyph[] = [c.items[0]];
+    for (let i = 1; i < c.items.length; i++) {
+      const prev = c.items[i - 1];
+      const cur = c.items[i];
+      const alongGap = alongOf(cur) - alongOf(prev);
+      if (cur.paraId !== prev.paraId && alongGap > bodySize * 1.85) {
+        splitClusters.push({
+          axisMean: median(curGroup.map(crossOf)),
+          tailAxis: c.tailAxis,
+          lastAlong: alongOf(curGroup[curGroup.length - 1]),
+          lastParaId: curGroup[curGroup.length - 1].paraId,
+          items: curGroup,
+        });
+        curGroup = [cur];
+      } else {
+        curGroup.push(cur);
+      }
+    }
+    splitClusters.push({
+      axisMean: median(curGroup.map(crossOf)),
+      tailAxis: c.tailAxis,
+      lastAlong: alongOf(curGroup[curGroup.length - 1]),
+      lastParaId: curGroup[curGroup.length - 1].paraId,
+      items: curGroup,
+    });
+  }
+
+  // 5. Prune tiny gutter ruby / footnote marker clusters (like ") 01 (", "(3)", "5 ()", "ラ", "ブー")
+  const substantialClusters = splitClusters.filter((c) => c.items.length >= 6);
   const pitches: number[] = [];
   for (let i = 1; i < substantialClusters.length; i++) {
     const d = Math.abs(substantialClusters[i].axisMean - substantialClusters[i - 1].axisMean);
     if (d > bodySize * 0.9 && d < bodySize * 3.2) pitches.push(d);
   }
   const medianPitch = pitches.length > 0 ? median(pitches) : bodySize * 1.65;
+  const hasJapaneseRe = /[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FFF]/;
 
-  const prunedClusters = clusters.filter((c) => {
-    if (c.items.length >= 6) return true;
+  const bodyClusters = splitClusters.filter((c) => {
     const text = c.items.map((g) => g.text).join("").trim();
     if (!text) return false;
-    // Drop short pure footnote / punctuation / tiny alphanumeric marker noise like "(1)", "0(1)", "0(s)", "(5)", "(〜)", "ー"
+
+    // In vertical Japanese books, any short cluster (<= 8 chars) with ZERO Japanese characters
+    // (only digits/parens/punctuation/tiny misread Latin like ") 01 (", "(3)", "5 ()") is footnote noise!
+    if (mode === "vertical" && c.items.length <= 8 && !hasJapaneseRe.test(text)) {
+      return false;
+    }
+
+    if (c.items.length >= 6) return true;
+
+    // Drop pure footnote / punctuation / tiny alphanumeric marker noise in any mode
     if (/^[0-9０-９a-zA-Z()（）\[\]［］〜~・ー―\-–—。、.,*＊†‡※\s]{1,6}$/.test(text)) {
       return false;
     }
@@ -608,47 +652,11 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
     const avgGlyphSize =
       c.items.reduce((sum, g) => sum + Math.max(g.w, g.h), 0) / Math.max(1, c.items.length);
 
-    if (minDistToBody < medianPitch * 0.76 && (c.items.length <= 4 || avgGlyphSize < bodySize * 0.86)) {
+    if (minDistToBody < medianPitch * 0.78 && (c.items.length <= 4 || avgGlyphSize < bodySize * 0.86)) {
       return false;
     }
     return true;
   });
-
-  // 5. Split a cluster ONLY if a separate bold heading sits above body text with a clear wide gap (> 1.8 * bodySize)
-  const splitClusters: Cluster[] = [];
-  for (const c of prunedClusters) {
-    if (c.items.length < 2) {
-      splitClusters.push(c);
-      continue;
-    }
-    let curGroup: RawGlyph[] = [c.items[0]];
-    for (let i = 1; i < c.items.length; i++) {
-      const prev = c.items[i - 1];
-      const cur = c.items[i];
-      const alongGap = alongOf(cur) - alongOf(prev);
-      if (cur.paraId !== prev.paraId && alongGap > bodySize * 1.85) {
-        splitClusters.push({
-          axisMean: c.axisMean,
-          tailAxis: c.tailAxis,
-          lastAlong: alongOf(curGroup[curGroup.length - 1]),
-          lastParaId: curGroup[curGroup.length - 1].paraId,
-          items: curGroup,
-        });
-        curGroup = [cur];
-      } else {
-        curGroup.push(cur);
-      }
-    }
-    splitClusters.push({
-      axisMean: c.axisMean,
-      tailAxis: c.tailAxis,
-      lastAlong: alongOf(curGroup[curGroup.length - 1]),
-      lastParaId: curGroup[curGroup.length - 1].paraId,
-      items: curGroup,
-    });
-  }
-
-  const bodyClusters = splitClusters;
 
   // Split clusters into page groups whenever there is a wide book-spine gap (> 2.8 * bodySize)
   // so 2-page spreads compute independent, clean indentation baselines per page!

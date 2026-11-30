@@ -138,7 +138,7 @@ export class BooksRepository {
     // Fallback: local per-vault cover cache outside shared book folders (immune to Relay free-tier image blocking!)
     const normIsbn = (isbn ?? "").replace(/[^0-9Xx]/g, "");
     if (normIsbn.length === 10 || normIsbn.length === 13) {
-      const cachePath = normalizePath(`${this.getRootPath()}/.covers/${normIsbn}.jpg`);
+      const cachePath = normalizePath(`${this.getRootPath()}/covers/${normIsbn}.jpg`);
       const cached = this.app.vault.getAbstractFileByPath(cachePath);
       if (cached instanceof TFile) {
         return this.app.vault.getResourcePath(cached);
@@ -800,7 +800,7 @@ export class BooksRepository {
         URL.revokeObjectURL(objUrl);
       }
 
-      const cacheDir = normalizePath(`${this.getRootPath()}/.covers`);
+      const cacheDir = normalizePath(`${this.getRootPath()}/covers`);
       if (!(this.app.vault.getAbstractFileByPath(cacheDir) instanceof TFolder)) {
         await this.app.vault.createFolder(cacheDir);
       }

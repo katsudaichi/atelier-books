@@ -210,6 +210,53 @@ async function prepareImageBase64(file: File): Promise<{ base64: string; width: 
     if (!ctx) throw new Error("Canvas context unavailable");
     ctx.drawImage(img, 0, 0, width, height);
 
+    // Local illumination normalization (shadow removal) + clean grayscale contrast stretch for OCR:
+    // Eliminates phone/hand shadows across book pages so shadowed text (e.g. bottom lines) reads crisply!
+    try {
+      const imgData = ctx.getImageData(0, 0, width, height);
+      const data = imgData.data;
+
+      // 1. Build a smooth local background illumination map via fast downscale->upscale box blur
+      const bgW = Math.max(16, Math.round(width / 32));
+      const bgH = Math.max(16, Math.round(height / 32));
+      const smallCanvas = document.createElement("canvas");
+      smallCanvas.width = bgW;
+      smallCanvas.height = bgH;
+      const smallCtx = smallCanvas.getContext("2d");
+      const bgCanvas = document.createElement("canvas");
+      bgCanvas.width = width;
+      bgCanvas.height = height;
+      const bgCtx = bgCanvas.getContext("2d");
+
+      if (smallCtx && bgCtx) {
+        smallCtx.drawImage(canvas, 0, 0, bgW, bgH);
+        bgCtx.imageSmoothingEnabled = true;
+        bgCtx.drawImage(smallCanvas, 0, 0, width, height);
+        const bgData = bgCtx.getImageData(0, 0, width, height).data;
+
+        // 2. Divide pixel luminance by local background to flatten shadows, then apply gentle contrast stretch
+        // (Smooth high-contrast grayscale preserves anti-aliased kanji strokes better than harsh 1-bit binarization)
+        const blackPt = 115;
+        const whitePt = 232;
+        const invRange = 255 / (whitePt - blackPt);
+
+        for (let i = 0; i < data.length; i += 4) {
+          const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+          const bgLum = Math.max(32, 0.299 * bgData[i] + 0.587 * bgData[i + 1] + 0.114 * bgData[i + 2]);
+          const normalized = (lum / bgLum) * 242;
+          let stretched = (normalized - blackPt) * invRange;
+          if (stretched < 0) stretched = 0;
+          else if (stretched > 255) stretched = 255;
+          data[i] = stretched;
+          data[i + 1] = stretched;
+          data[i + 2] = stretched;
+        }
+        ctx.putImageData(imgData, 0, 0);
+      }
+    } catch {
+      // Fallback to original color canvas if getImageData fails
+    }
+
     const dataUrl = canvas.toDataURL("image/jpeg", JPEG_QUALITY);
     const base64 = dataUrl.split(",")[1] ?? "";
     return { base64, width, height };
@@ -500,6 +547,10 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
     let best: Cluster | null = null;
     let bestDist = Infinity;
 
+    const isTinyNonBody =
+      !latinRe.test(g.text) && !punctRe.test(g.text) && Math.max(g.w, g.h) < bodySize * 0.62;
+    const isTinyPunct = punctRe.test(g.text) && Math.max(g.w, g.h) < bodySize * 0.48;
+
     for (const c of clusters) {
       const d = Math.abs(crossVal - c.tailAxis);
       const alongStep = alongVal - c.lastAlong;
@@ -507,7 +558,13 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
         alongStep >= -bodySize * 0.45 &&
         alongStep <= bodySize * 2.2 &&
         (g.paraId === c.lastParaId || alongStep <= bodySize * 1.45);
-      const tol = isContinuation ? contTol : baseTol;
+      // Prevent tiny gutter ruby/footnotes sitting beside a column from getting sucked into the body line
+      const tol =
+        isTinyNonBody || isTinyPunct
+          ? bodySize * 0.36
+          : isContinuation
+            ? contTol
+            : baseTol;
       if (d <= tol && d < bestDist) {
         best = c;
         bestDist = d;
@@ -738,8 +795,19 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
     const startPos = getClusterStart(c);
     const baseStart = localBaselines[lineIndex] ?? startPos;
     const rawIndent = (startPos - baseStart) / Math.max(bodySize, 1);
+
+    // A mid-sentence wrapped continuation line (previous line did not end a sentence/quote)
+    // is never paragraph-indented; prevents false 1-char indent caused by page curvature near the spine!
+    const prevLineText = lineIndex > 0 ? lines[lineIndex - 1].text.trimEnd() : "";
+    const prevEndedSentence =
+      lineIndex === 0 ||
+      /[。！？!?」』）)…―—]$/.test(prevLineText) ||
+      pageGroupOfLine[lineIndex] !== pageGroupOfLine[lineIndex - 1];
+
     const indentChars =
-      rawIndent >= 0.75 ? Math.min(4, Math.round(rawIndent)) : 0;
+      rawIndent >= 0.82 && (prevEndedSentence || rawIndent >= 1.35)
+        ? Math.min(4, Math.round(rawIndent))
+        : 0;
 
     lines.push({
       lineIndex,

@@ -273,6 +273,40 @@ class AtelierBooksSettingTab extends PluginSettingTab {
 
     new Setting(containerEl).setName("共同読書・共有設定").setHeading();
 
+    const pluginMgr = (
+      this.app as unknown as {
+        plugins?: {
+          manifests?: Record<string, unknown>;
+          enabledPlugins?: Set<string>;
+        };
+      }
+    ).plugins;
+    const relayInstalled = Boolean(pluginMgr?.manifests && "system3-relay" in pluginMgr.manifests);
+    const relayEnabled = Boolean(pluginMgr?.enabledPlugins?.has("system3-relay"));
+
+    const openRelayStore = () => {
+      const a = document.createElement("a");
+      a.href = "obsidian://show-plugin?id=system3-relay";
+      a.click();
+    };
+
+    new Setting(containerEl)
+      .setName("Relay プラグイン連携（共同読書用・任意）")
+      .setDesc(
+        relayEnabled
+          ? "✓ Relay は有効になっています。書籍フォルダを共有して複数人でリアルタイムに抜書き・Canvasを共同編集できます。"
+          : relayInstalled
+            ? "Relay はインストール済みですが無効になっています。コミュニティプラグイン設定から有効化してください。"
+            : "複数人で書籍フォルダをリアルタイム共有するには、公式プラグイン「Relay」の導入がおすすめです（ワンタップでインストール画面を開きます）。"
+      )
+      .addButton((btn) => {
+        btn.setButtonText(
+          relayEnabled ? "Relay を見る" : relayInstalled ? "Relay を開く" : "Relay をインストール"
+        );
+        if (!relayEnabled) btn.setCta();
+        btn.onClick(() => openRelayStore());
+      });
+
     new Setting(containerEl)
       .setName("自分の表示名（共有本のタグ用）")
       .setDesc("共有本モードONの書籍で抜書きを作成すると、タグ欄に #表示名 が自動で付きます（短いニックネーム推奨）。")

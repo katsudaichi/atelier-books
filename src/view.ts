@@ -1456,11 +1456,28 @@ export class AtelierBooksView extends ItemView {
       await this.repo.updateBookMeta(book, { shared: nextShared });
       if (nextShared) {
         const name = this.getSettings().memberName.trim();
-        new Notice(
-          name
-            ? `共有本モードON：新規抜書きに #${name} タグが付きます`
-            : "共有本モードON：設定画面で「自分の表示名」を入力するとタグが自動で付きます"
-        );
+        const pluginMgr = (
+          this.app as unknown as {
+            plugins?: { enabledPlugins?: Set<string> };
+          }
+        ).plugins;
+        const relayEnabled = Boolean(pluginMgr?.enabledPlugins?.has("system3-relay"));
+        const baseMsg = name
+          ? `共有本モードON：新規抜書きに #${name} タグが付きます`
+          : "共有本モードON：設定画面で「自分の表示名」を入力するとタグが自動で付きます";
+        if (!relayEnabled) {
+          const frag = document.createDocumentFragment();
+          frag.appendText(`${baseMsg}\nフォルダ共有には `);
+          const link = document.createElement("a");
+          link.textContent = "Relay プラグインを導入";
+          link.href = "obsidian://show-plugin?id=system3-relay";
+          link.style.textDecoration = "underline";
+          frag.appendChild(link);
+          frag.appendText(" してください。");
+          new Notice(frag, 7000);
+        } else {
+          new Notice(baseMsg);
+        }
       } else {
         new Notice("共有本モードをOFFにしました");
       }

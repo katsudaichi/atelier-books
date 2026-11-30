@@ -126,12 +126,31 @@ export class OcrCameraModal extends Modal {
 
     this.capturing = true;
     try {
+      const vw = video.videoWidth;
+      const vh = video.videoHeight;
+      const rect = video.getBoundingClientRect();
+      const videoAspect = vw / vh;
+      const boxAspect = rect.width / Math.max(1, rect.height);
+
+      // Crop strictly to the visible object-fit:cover region so outside pages are NEVER captured
+      let sx = 0;
+      let sy = 0;
+      let sw = vw;
+      let sh = vh;
+      if (videoAspect > boxAspect) {
+        sw = Math.max(1, Math.round(vh * boxAspect));
+        sx = Math.max(0, Math.round((vw - sw) / 2));
+      } else if (videoAspect < boxAspect) {
+        sh = Math.max(1, Math.round(vw / boxAspect));
+        sy = Math.max(0, Math.round((vh - sh) / 2));
+      }
+
       const canvas = document.createElement("canvas");
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
+      canvas.width = sw;
+      canvas.height = sh;
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
 
       const blob = await new Promise<Blob | null>((resolve) =>
         canvas.toBlob((b) => resolve(b), "image/jpeg", 0.92)

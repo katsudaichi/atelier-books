@@ -344,31 +344,33 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
     if (!dup) deskewed.push(g);
   }
 
-  // 1. Detect margin page number (nombre) relative to the PRINTED TEXT bounding box
+  // 1. Detect margin page number (nombre) relative to the PRINTED BODY TEXT bounding box
   const pageNumGlyphSet = new Set<RawGlyph>();
   let detectedPageNumber = "";
 
-  const allXs = deskewed.map((g) => g.cx);
-  const allYs = deskewed.map((g) => g.cy);
-  const textMinX = Math.min(...allXs);
-  const textMaxX = Math.max(...allXs);
-  const textMinY = Math.min(...allYs);
-  const textMaxY = Math.max(...allYs);
-  const textW = Math.max(1, textMaxX - textMinX);
-  const textH = Math.max(1, textMaxY - textMinY);
+  const bodySized = deskewed.filter((g) => Math.max(g.w, g.h) >= bodySize * 0.65);
+  const refGlyphs = bodySized.length >= 10 ? bodySized : deskewed;
+  const sortedRefX = refGlyphs.map((g) => g.cx).sort((a, b) => a - b);
+  const sortedRefY = refGlyphs.map((g) => g.cy).sort((a, b) => a - b);
+  const bodyMinX = sortedRefX[Math.floor(sortedRefX.length * 0.02)] ?? 0;
+  const bodyMaxX = sortedRefX[Math.floor(sortedRefX.length * 0.98)] ?? pageW;
+  const bodyMinY = sortedRefY[Math.floor(sortedRefY.length * 0.02)] ?? 0;
+  const bodyMaxY = sortedRefY[Math.floor(sortedRefY.length * 0.98)] ?? pageH;
+  const textW = Math.max(1, bodyMaxX - bodyMinX);
+  const textH = Math.max(1, bodyMaxY - bodyMinY);
 
   const edgeGlyphs = deskewed.filter(
     (g) =>
-      g.cy < textMinY + Math.max(bodySize * 3.8, textH * 0.12) ||
-      g.cy > textMaxY - Math.max(bodySize * 3.8, textH * 0.12) ||
-      g.cx < textMinX + Math.max(bodySize * 2.5, textW * 0.08) ||
-      g.cx > textMaxX - Math.max(bodySize * 2.5, textW * 0.08)
+      g.cy < bodyMinY + Math.max(bodySize * 2.4, textH * 0.08) ||
+      g.cy > bodyMaxY - Math.max(bodySize * 2.4, textH * 0.08) ||
+      g.cx < bodyMinX + Math.max(bodySize * 2.0, textW * 0.07) ||
+      g.cx > bodyMaxX - Math.max(bodySize * 2.0, textW * 0.07)
   );
 
   // Group nearby edge glyphs into tight 2D connected components (respecting digit spacing, never merging distant blocks)
   const visited = new Set<RawGlyph>();
   const edgeComponents: RawGlyph[][] = [];
-  const proximity = bodySize * 1.35;
+  const proximity = bodySize * 1.25;
 
   for (const seed of edgeGlyphs) {
     if (visited.has(seed)) continue;
@@ -389,7 +391,7 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
     edgeComponents.push(comp);
   }
 
-  // Score candidate page-number components: prefer isolated 1-4 digit groups at outer top/bottom margins
+  // Score candidate page-number components: explicitly prioritize horizontal 1-4 digit numbers in top/bottom outer margins
   let bestPageScore = -1;
   let bestPageComp: RawGlyph[] | null = null;
   let bestPageNum = "";
@@ -405,30 +407,37 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
     const avgY = (minY + maxY) / 2;
 
     // Sort horizontal numbers strictly LEFT-to-RIGHT, vertical numbers strictly TOP-to-BOTTOM
+    const isHorizontalDigits = comp.length === 1 || spanX >= spanY * 0.7;
     const ordered = [...comp].sort((a, b) =>
-      spanX >= spanY ? a.cx - b.cx : a.cy - b.cy
+      isHorizontalDigits ? a.cx - b.cx : a.cy - b.cy
     );
     const text = ordered.map((g) => g.text).join("");
     const maybePage = normalizeKanjiPageNumber(text);
 
-    // Isolated check (tightened to 1.05 * bodySize so running-header page numbers like p.23 above line 1 are detected!)
+    // Strictly outside the top/bottom body box (classic running-header / footer nombre like "23" or "26")
+    const outsideTopOrBottom =
+      avgY < bodyMinY - bodySize * 0.35 || avgY > bodyMaxY + bodySize * 0.35;
+
     const isIsolated = !deskewed.some(
       (g) =>
         !comp.includes(g) &&
-        comp.some((cg) => Math.hypot(g.cx - cg.cx, g.cy - cg.cy) < bodySize * 1.05)
+        comp.some((cg) => Math.hypot(g.cx - cg.cx, g.cy - cg.cy) < bodySize * 0.95)
     );
-    if (!isIsolated) continue;
+    if (!isIsolated && !outsideTopOrBottom) continue;
 
     if (!maybePage) {
-      if (/^[0-9０-９]{1,5}$/.test(text)) {
+      if (/^[0-9０-９]{1,5}$/.test(text) && (isIsolated || outsideTopOrBottom)) {
         for (const g of comp) pageNumGlyphSet.add(g);
       }
       continue;
     }
 
     const isTopOrBottom =
-      avgY < textMinY + textH * 0.16 || avgY > textMaxY - textH * 0.16;
-    const score = (isTopOrBottom ? 10 : 2) + (comp.length <= 4 ? 3 : 0);
+      outsideTopOrBottom || avgY < bodyMinY + textH * 0.12 || avgY > bodyMaxY - textH * 0.12;
+    const score =
+      (outsideTopOrBottom ? 20 : isTopOrBottom ? 10 : 2) +
+      (isHorizontalDigits ? 6 : 0) +
+      (comp.length <= 4 ? 3 : 0);
     if (score > bestPageScore) {
       bestPageScore = score;
       bestPageComp = comp;
@@ -547,10 +556,10 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
 
         let upper: Cluster | null = null;
         let lower: Cluster | null = null;
-        if (aEnd < bStart - bodySize * 0.1) {
+        if (aEnd <= bStart + bodySize * 0.65 && aStart < bStart) {
           upper = a;
           lower = b;
-        } else if (bEnd < aStart - bodySize * 0.1) {
+        } else if (bEnd <= aStart + bodySize * 0.65 && bStart < aStart) {
           upper = b;
           lower = a;
         }
@@ -560,7 +569,7 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
         const junctionCrossDiff = Math.abs(
           crossOf(lower.items[0]) - crossOf(upper.items[upper.items.length - 1])
         );
-        if (gap <= bodySize * 1.9 && junctionCrossDiff <= bodySize * 0.72) {
+        if (gap >= -bodySize * 0.65 && gap <= bodySize * 2.1 && junctionCrossDiff <= bodySize * 0.78) {
           upper.items.push(...lower.items);
           sortClusterItems(upper);
           clusters.splice(upper === a ? j : i, 1);
@@ -586,8 +595,10 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
     if (c.items.length >= 6) return true;
     const text = c.items.map((g) => g.text).join("").trim();
     if (!text) return false;
-    // Drop pure punctuation/parentheses/tilde/dash noise clusters like "(〜)", "ー"
-    if (/^[()（）〜~・ー―\-–—。、.,0-9０-９]{1,4}$/.test(text)) return false;
+    // Drop short pure footnote / punctuation / tiny alphanumeric marker noise like "(1)", "0(1)", "0(s)", "(5)", "(〜)", "ー"
+    if (/^[0-9０-９a-zA-Z()（）\[\]［］〜~・ー―\-–—。、.,*＊†‡※\s]{1,6}$/.test(text)) {
+      return false;
+    }
 
     // Check if this tiny cluster sits tightly in the gutter next to a substantial body column
     const minDistToBody = substantialClusters.reduce(
@@ -597,7 +608,7 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
     const avgGlyphSize =
       c.items.reduce((sum, g) => sum + Math.max(g.w, g.h), 0) / Math.max(1, c.items.length);
 
-    if (minDistToBody < medianPitch * 0.68 && (c.items.length <= 4 || avgGlyphSize < bodySize * 0.85)) {
+    if (minDistToBody < medianPitch * 0.76 && (c.items.length <= 4 || avgGlyphSize < bodySize * 0.86)) {
       return false;
     }
     return true;
@@ -684,12 +695,24 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
   const flatGlyphs: OcrGlyph[] = [];
   let globalIdx = 0;
 
+  const normalizeVerticalSymbol = (ch: string): string => {
+    if (mode !== "vertical") return ch;
+    switch (ch) {
+      case "(": return "（";
+      case ")": return "）";
+      case "[": return "［";
+      case "]": return "］";
+      case "~": return "〜";
+      default: return ch;
+    }
+  };
+
   bodyClusters.forEach((c, lineIndex) => {
     const lineGlyphs: OcrGlyph[] = [];
     for (const g of c.items) {
       const glyph: OcrGlyph = {
         index: globalIdx++,
-        text: g.text,
+        text: normalizeVerticalSymbol(g.text),
         lineIndex,
       };
       lineGlyphs.push(glyph);

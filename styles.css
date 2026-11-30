@@ -1705,7 +1705,9 @@ body:not(.is-mobile) .modal.ab-cam-modal .modal-close-button {
   display: block;
   writing-mode: vertical-rl;
   -webkit-writing-mode: vertical-rl;
-  text-orientation: upright;
+  text-orientation: mixed;
+  -webkit-text-orientation: mixed;
+  font-feature-settings: "vert" 1;
   line-height: 1.5;
   height: max-content;
   width: max-content;

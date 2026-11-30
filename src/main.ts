@@ -1,6 +1,7 @@
-import { App, Plugin, PluginSettingTab, Setting, WorkspaceLeaf } from "obsidian";
+import { App, Notice, Plugin, PluginSettingTab, Setting, WorkspaceLeaf } from "obsidian";
 import { registerCanvasIntegration } from "./canvas-integration";
 import { BooksRepository } from "./repository";
+import { TutorialScope } from "./tutorial";
 import { AtelierBooksSettings, DEFAULT_SETTINGS } from "./types";
 import {
   AtelierBooksView,
@@ -24,7 +25,8 @@ export default class AtelierBooksPlugin extends Plugin {
           leaf,
           this.repo,
           () => this.settings,
-          () => void this.recordOcrUsage()
+          () => void this.recordOcrUsage(),
+          (scope) => void this.dismissTutorial(scope)
         )
     );
 
@@ -78,6 +80,17 @@ export default class AtelierBooksPlugin extends Plugin {
         void (async () => {
           const shelf = await this.activateBooksView();
           await shelf?.openBookAndScan();
+        })();
+      },
+    });
+
+    this.addCommand({
+      id: "show-atelier-tutorial",
+      name: "使い方チュートリアルを表示",
+      callback: () => {
+        void (async () => {
+          const shelf = await this.activateBooksView();
+          shelf?.startTutorial();
         })();
       },
     });
@@ -161,6 +174,17 @@ export default class AtelierBooksPlugin extends Plugin {
     const usage = this.getNormalizedOcrUsage();
     usage.geminiCount += 1;
     this.settings.ocrUsage = usage;
+    await this.saveSettings();
+  }
+
+  async dismissTutorial(scope: TutorialScope): Promise<void> {
+    const cur = this.settings.tutorial ?? {};
+    if (scope === "shelf") {
+      cur.shelfDismissed = true;
+    } else {
+      cur.detailDismissed = true;
+    }
+    this.settings.tutorial = cur;
     await this.saveSettings();
   }
 }
@@ -308,5 +332,21 @@ class AtelierBooksSettingTab extends PluginSettingTab {
       colorPickerComp = picker;
     });
     updateActiveSwatch(this.plugin.settings.memberColor || "#7c6bf0");
+
+    new Setting(containerEl).setName("チュートリアル").setHeading();
+
+    new Setting(containerEl)
+      .setName("初回チュートリアルをリセット")
+      .setDesc("本棚・本の詳細画面を次に開いたときに、使い方ガイドを自動で再表示します（各画面右上の「？」からもいつでも見られます）。")
+      .addButton((btn) =>
+        btn.setButtonText("リセット").onClick(async () => {
+          this.plugin.settings.tutorial = {
+            shelfDismissed: false,
+            detailDismissed: false,
+          };
+          await this.plugin.saveSettings();
+          new Notice("チュートリアルをリセットしました。本棚または本の詳細を開くと表示されます。");
+        })
+      );
   }
 }

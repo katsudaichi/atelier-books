@@ -709,7 +709,24 @@ export class BooksRepository {
     }
     const imgPath = normalizePath(`${imgDir}/cover-${stamp}.jpg`);
     const buffer = await blob.arrayBuffer();
-    await this.app.vault.createBinary(imgPath, buffer);
+    const created = await this.app.vault.createBinary(imgPath, buffer);
+    // Delete previous cover files in images/ (and book root if any) so replacing or re-fetching never leaves duplicates
+    const dir = this.app.vault.getAbstractFileByPath(imgDir);
+    if (dir instanceof TFolder) {
+      const stale = dir.children.filter(
+        (c): c is TFile =>
+          c instanceof TFile &&
+          c.path !== created.path &&
+          /^cover(-.*)?\.(jpe?g|png|webp|gif)$/i.test(c.name)
+      );
+      for (const oldFile of stale) {
+        try {
+          await this.app.fileManager.trashFile(oldFile);
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
     return imgPath;
   }
 

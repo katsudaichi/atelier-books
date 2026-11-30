@@ -37,6 +37,11 @@ export interface OcrUsageStats {
   geminiDailyLimit: number;
 }
 
+export interface TutorialState {
+  shelfDismissed?: boolean;
+  detailDismissed?: boolean;
+}
+
 export interface AtelierBooksSettings {
   booksRootFolder: string;
   geminiApiKey: string;
@@ -45,6 +50,7 @@ export interface AtelierBooksSettings {
   memberColor: string;
   graphSettings?: SavedGraphSettings;
   ocrUsage?: OcrUsageStats;
+  tutorial?: TutorialState;
 }
 
 export const DEFAULT_SETTINGS: AtelierBooksSettings = {

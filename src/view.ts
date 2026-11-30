@@ -12,6 +12,12 @@ import { createLiveMarkdownEditor, type LiveEditorHandle } from "./live-editor";
 import { OcrScanModal } from "./ocr-modal";
 import { attachSmoothGridReorder, attachSmoothReorder } from "./reorder";
 import type { BooksRepository } from "./repository";
+import {
+  DETAIL_TUTORIAL_STEPS,
+  InteractiveTutorial,
+  SHELF_TUTORIAL_STEPS,
+  type TutorialScope,
+} from "./tutorial";
 import type {
   AtelierBooksSettings,
   BookRecord,
@@ -260,12 +266,15 @@ export class AtelierBooksView extends ItemView {
   private touchStartY = 0;
   private isTouchScrolling = false;
   private wasEditingOnTouchStart = false;
+  private activeTutorial: InteractiveTutorial | null = null;
+  private autoTutorialTriggered = new Set<TutorialScope>();
 
   constructor(
     leaf: WorkspaceLeaf,
     private repo: BooksRepository,
     private getSettings: () => AtelierBooksSettings,
-    private onOcrUsed?: () => void
+    private onOcrUsed?: () => void,
+    private onDismissTutorial?: (scope: TutorialScope) => void
   ) {
     super(leaf);
   }
@@ -297,6 +306,8 @@ export class AtelierBooksView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.activeTutorial?.destroy();
+    this.activeTutorial = null;
     this.cleanupEditors();
     this.mobileToolbarEl?.remove();
     this.mobileToolbarEl = null;
@@ -774,6 +785,7 @@ export class AtelierBooksView extends ItemView {
         container.addClass("is-detail");
         await this.renderBookDetail(container, activeBook);
         container.scrollTop = 0;
+        this.maybeAutoOpenTutorial("detail");
         return;
       }
       this.selectedBookPath = null;
@@ -793,6 +805,43 @@ export class AtelierBooksView extends ItemView {
         });
       });
     }
+    this.maybeAutoOpenTutorial("shelf");
+  }
+
+  public startTutorial(scope?: TutorialScope, allowDontShowAgain = false): void {
+    const resolvedScope: TutorialScope = scope ?? (this.selectedBookPath ? "detail" : "shelf");
+    this.activeTutorial?.destroy();
+    const steps = resolvedScope === "detail" ? DETAIL_TUTORIAL_STEPS : SHELF_TUTORIAL_STEPS;
+    const tour = new InteractiveTutorial({
+      rootEl: this.contentEl,
+      steps,
+      allowDontShowAgain,
+      onFinish: (dontShowAgain) => {
+        if (this.activeTutorial === tour) {
+          this.activeTutorial = null;
+        }
+        if (dontShowAgain) {
+          this.onDismissTutorial?.(resolvedScope);
+        }
+      },
+    });
+    this.activeTutorial = tour;
+    tour.open();
+  }
+
+  private maybeAutoOpenTutorial(scope: TutorialScope): void {
+    if (this.activeTutorial) return;
+    if (this.autoTutorialTriggered.has(scope)) return;
+    const state = this.getSettings().tutorial;
+    const dismissed = scope === "detail" ? Boolean(state?.detailDismissed) : Boolean(state?.shelfDismissed);
+    if (dismissed) return;
+    this.autoTutorialTriggered.add(scope);
+    window.setTimeout(() => {
+      if (!this.contentEl.isConnected) return;
+      if (scope === "detail" && !this.selectedBookPath) return;
+      if (scope === "shelf" && this.selectedBookPath) return;
+      this.startTutorial(scope, true);
+    }, 320);
   }
 
   private getShelfColOptions(): number[] {
@@ -824,8 +873,11 @@ export class AtelierBooksView extends ItemView {
   private renderShelf(container: HTMLElement, books: BookRecord[]): void {
     this.shelfCols = this.loadSavedShelfCols();
 
-    // Ultra-minimal shelf toolbar: search + sort + cols + "+" only
-    const bar = container.createDiv({ cls: "ab-shelf-bar-minimal" });
+    // Ultra-minimal shelf toolbar: search + sort + cols + scan + "+" + "?"
+    const bar = container.createDiv({
+      cls: "ab-shelf-bar-minimal",
+      attr: { "data-tour": "shelf-tools" },
+    });
 
     const searchWrap = bar.createDiv({ cls: "ab-shelf-search-wrap" });
     const searchBox = searchWrap.createDiv({ cls: "ab-search-box" });
@@ -860,7 +912,7 @@ export class AtelierBooksView extends ItemView {
       }
       for (const b of hits) {
         const item = shelfSuggest.createDiv({ cls: "ab-suggest-item" });
-        const coverSrc = this.repo.resolveCoverSrc(b.meta.cover, b.indexFile.path);
+        const coverSrc = this.repo.resolveCoverSrc(b.meta.cover, b.indexFile.path, b.meta.isbn);
         if (coverSrc) {
           item.createEl("img", { cls: "ab-suggest-thumb", attr: { src: coverSrc, alt: "" } });
         } else {
@@ -924,16 +976,24 @@ export class AtelierBooksView extends ItemView {
     const scanAddBtn = right.createEl("button", {
       type: "button",
       cls: "clickable-icon",
-      attr: { "aria-label": "ISBNスキャンで本を追加" },
+      attr: { "aria-label": "ISBNスキャンで本を追加", "data-tour": "shelf-scan" },
     });
     setIcon(scanAddBtn, "scan-barcode");
 
     const addBtn = right.createEl("button", {
       cls: "clickable-icon",
-      attr: { "aria-label": "新しい本を追加" },
+      attr: { "aria-label": "新しい本を追加", "data-tour": "shelf-add" },
     });
     setIcon(addBtn, "plus");
     addBtn.addEventListener("click", () => void this.createBlankBookObject());
+
+    const helpBtn = right.createEl("button", {
+      type: "button",
+      cls: "clickable-icon ab-help-btn",
+      attr: { "aria-label": "使い方チュートリアルを表示" },
+    });
+    setIcon(helpBtn, "help-circle");
+    helpBtn.addEventListener("click", () => this.startTutorial("shelf", false));
 
     // Expandable inline ISBN barcode scanner drawer right below the shelf toolbar
     const shelfScannerDrawer = container.createDiv({ cls: "ab-shelf-scanner-drawer" });
@@ -1336,6 +1396,7 @@ export class AtelierBooksView extends ItemView {
         "aria-label": book.meta.pinned
           ? "ピン留め中（タップで解除）"
           : "本棚の先頭にピン留め",
+        "data-tour": "detail-pin",
       },
     });
     setIcon(pinBtn, "pin");
@@ -1354,7 +1415,7 @@ export class AtelierBooksView extends ItemView {
 
     const scanBtn = navRight.createEl("button", {
       cls: "clickable-icon",
-      attr: { "aria-label": "ページをスキャン（OCR）" },
+      attr: { "aria-label": "ページをスキャン（OCR）", "data-tour": "detail-ocr" },
     });
     setIcon(scanBtn, "scan-text");
     scanBtn.addEventListener("click", () => this.triggerOcrScan("new-card"));
@@ -1365,6 +1426,7 @@ export class AtelierBooksView extends ItemView {
         "aria-label": book.meta.shared
           ? "共有本モード ON（新規抜書きに自分の名前タグを自動付与）"
           : "共有本モード OFF（タップでON）",
+        "data-tour": "detail-share",
       },
     });
     setIcon(shareToggleBtn, "users");
@@ -1394,13 +1456,21 @@ export class AtelierBooksView extends ItemView {
 
     const canvasBtn = navRight.createEl("button", {
       cls: "clickable-icon",
-      attr: { "aria-label": "この本のCanvasを開く" },
+      attr: { "aria-label": "この本のCanvasを開く", "data-tour": "detail-canvas" },
     });
     setIcon(canvasBtn, "layout-dashboard");
     canvasBtn.addEventListener("click", async () => {
       const canvasFile = await this.repo.openOrCreateBookCanvas(book);
       await this.app.workspace.getLeaf("tab").openFile(canvasFile);
     });
+
+    const detailHelpBtn = navRight.createEl("button", {
+      type: "button",
+      cls: "clickable-icon ab-help-btn",
+      attr: { "aria-label": "使い方チュートリアルを表示" },
+    });
+    setIcon(detailHelpBtn, "help-circle");
+    detailHelpBtn.addEventListener("click", () => this.startTutorial("detail", false));
 
     const deleteBookBtn = navRight.createEl("button", {
       cls: "clickable-icon",
@@ -1424,7 +1494,7 @@ export class AtelierBooksView extends ItemView {
     const header = container.createDiv({ cls: "ab-book-header" });
     const thumb = header.createDiv({
       cls: "ab-book-thumb is-editable",
-      attr: { title: "タップして書影を設定 / ドラッグでCanvasへ" },
+      attr: { title: "タップして書影を設定 / ドラッグでCanvasへ", "data-tour": "detail-cover" },
     });
     this.attachFileDrag(thumb, book.indexFile);
 
@@ -1839,7 +1909,7 @@ export class AtelierBooksView extends ItemView {
     const addBtn = addRow.createEl("button", {
       type: "button",
       cls: "clickable-icon ab-add-excerpt-btn",
-      attr: { "aria-label": "抜書きを追加" },
+      attr: { "aria-label": "抜書きを追加", "data-tour": "detail-add-excerpt" },
     });
     setIcon(addBtn, "plus");
 

@@ -244,6 +244,7 @@ export class AtelierBooksView extends ItemView {
   private activeBookForAttach: BookRecord | null = null;
   private isPickingFile = false;
   private ocrTargetMode: "editor" | "new-card" = "new-card";
+  private pendingFocusExcerptId: string | null = null;
   private ocrFileInputEl: HTMLInputElement | null = null;
   private activeIsbnScanner: InlineIsbnScannerHandle | null = null;
   private shelfResizeObserver: ResizeObserver | null = null;
@@ -413,7 +414,7 @@ export class AtelierBooksView extends ItemView {
             const lastWithChapter = [...existing]
               .sort((a, b) => b.createdAt - a.createdAt)
               .find((e) => e.chapter.trim().length > 0);
-            await this.repo.createExcerpt(book, {
+            const created = await this.repo.createExcerpt(book, {
               entryType: "excerpt",
               text,
               page: pageNumber,
@@ -422,6 +423,7 @@ export class AtelierBooksView extends ItemView {
               by: sharedBy || undefined,
               byColor: sharedBy ? curSettings.memberColor : undefined,
             });
+            this.pendingFocusExcerptId = created.id;
             await this.render();
           })();
         }
@@ -2411,6 +2413,19 @@ export class AtelierBooksView extends ItemView {
         }, 180);
       });
       this.activeEditors.push(ed);
+
+      if (this.pendingFocusExcerptId && this.pendingFocusExcerptId === item.id) {
+        this.pendingFocusExcerptId = null;
+        row.addClass("is-focused");
+        this.focusedEditor = ed;
+        this.lastFocusedEditor = ed;
+        window.requestAnimationFrame(() => {
+          const endPos = ed.view.state.doc.length;
+          ed.view.dispatch({ selection: { anchor: endPos } });
+          ed.view.focus();
+          row.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+      }
 
       if (item.by) {
         const tagFooter = row.createDiv({ cls: "ab-item-tags" });

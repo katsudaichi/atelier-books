@@ -243,6 +243,7 @@ export class AtelierBooksView extends ItemView {
   private lastFocusedPageSetter: ((page: string) => void) | null = null;
   private activeBookForAttach: BookRecord | null = null;
   private isPickingFile = false;
+  private ocrTargetMode: "editor" | "new-card" = "new-card";
   private ocrFileInputEl: HTMLInputElement | null = null;
   private activeIsbnScanner: InlineIsbnScannerHandle | null = null;
   private shelfResizeObserver: ResizeObserver | null = null;
@@ -322,12 +323,13 @@ export class AtelierBooksView extends ItemView {
     this.ocrFileInputEl = input;
   }
 
-  triggerOcrScan(): void {
+  triggerOcrScan(mode: "editor" | "new-card" = "new-card"): void {
     const settings = this.getSettings();
     if (!settings.geminiApiKey.trim() && !settings.googleVisionApiKey.trim()) {
       new Notice("設定 → Atelier Books で Gemini API キー（または Google Cloud Vision API キー）を設定してください");
       return;
     }
+    this.ocrTargetMode = mode;
     if (Platform.isMobile) {
       this.isPickingFile = true;
       new OcrCameraModal(this.app, {
@@ -373,13 +375,15 @@ export class AtelierBooksView extends ItemView {
       await this.openBook(target.id);
     }
     this.activeBookForAttach = target;
-    this.triggerOcrScan();
+    this.triggerOcrScan("new-card");
   }
 
   private launchOcrModal(file: File): void {
     const settings = this.getSettings();
-    const targetEditor = this.focusedEditor ?? this.lastFocusedEditor;
-    const targetPageSetter = this.lastFocusedPageSetter;
+    const targetMode = this.ocrTargetMode;
+    const rawTarget = targetMode === "editor" ? (this.focusedEditor ?? this.lastFocusedEditor) : null;
+    const targetEditor = rawTarget && this.activeEditors.includes(rawTarget) ? rawTarget : null;
+    const targetPageSetter = targetEditor ? this.lastFocusedPageSetter : null;
     const book = this.activeBookForAttach;
 
     new OcrScanModal(this.app, {
@@ -399,7 +403,7 @@ export class AtelierBooksView extends ItemView {
           this.lastFocusedEditor = targetEditor;
           return;
         }
-        // Fallback: if triggered without a focused editor, create a new excerpt card directly
+        // Top-bar OCR button / Lock Screen Quick OCR: create a new excerpt card with the scanned text
         if (book) {
           const curSettings = this.getSettings();
           const sharedBy = book.meta.shared ? curSettings.memberName.trim() : "";
@@ -577,7 +581,7 @@ export class AtelierBooksView extends ItemView {
     };
 
     // First button: Book Page OCR Scanner (leading icon on mobile toolbar!)
-    addTool("scan-text", "ページをスキャン（OCR）", () => this.triggerOcrScan());
+    addTool("scan-text", "ページをスキャン（OCR）", () => this.triggerOcrScan("editor"));
 
     // Exact Obsidian iOS toolbar order (all 20 buttons wired to active/lastFocused LiveEditor!)
     addTool("undo-2", "元に戻す", () => getEd()?.undo());
@@ -1308,7 +1312,7 @@ export class AtelierBooksView extends ItemView {
       attr: { "aria-label": "ページをスキャン（OCR）" },
     });
     setIcon(scanBtn, "scan-text");
-    scanBtn.addEventListener("click", () => this.triggerOcrScan());
+    scanBtn.addEventListener("click", () => this.triggerOcrScan("new-card"));
 
     const shareToggleBtn = navRight.createEl("button", {
       cls: `clickable-icon ab-share-toggle${book.meta.shared ? " is-active" : ""}`,

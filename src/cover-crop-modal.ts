@@ -206,20 +206,20 @@ export class CoverCropModal extends Modal {
     const replaceInput = document.createElement("input");
     replaceInput.type = "file";
     replaceInput.accept = "image/*";
-    replaceInput.style.display = "none";
+    replaceInput.setCssStyles({ display: "none" });
     this.contentEl.appendChild(replaceInput);
 
     const stage = this.contentEl.createDiv({ cls: "ab-crop-stage" });
 
     // Floating circular magnifier loupe (positions itself away from finger!)
     const loupeWrap = stage.createDiv({ cls: "ab-crop-loupe" });
-    loupeWrap.style.display = "none";
+    loupeWrap.setCssStyles({ display: "none" });
     const loupeCanvas = loupeWrap.createEl("canvas", { cls: "ab-crop-loupe-canvas" });
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     loupeCanvas.width = LOUPE_SIZE * dpr;
     loupeCanvas.height = LOUPE_SIZE * dpr;
-    loupeCanvas.style.width = `${LOUPE_SIZE}px`;
-    loupeCanvas.style.height = `${LOUPE_SIZE}px`;
+    loupeCanvas.setCssStyles({ width: `${LOUPE_SIZE}px` });
+    loupeCanvas.setCssStyles({ height: `${LOUPE_SIZE}px` });
     const loupeCtx = loupeCanvas.getContext("2d");
 
     const frame = stage.createDiv({ cls: "ab-crop-frame" });
@@ -261,8 +261,8 @@ export class CoverCropModal extends Modal {
       for (const k of keys) {
         const el = handles.get(k);
         if (!el) continue;
-        el.style.left = `${this.corners[k].x * 100}%`;
-        el.style.top = `${this.corners[k].y * 100}%`;
+        el.setCssStyles({ left: `${this.corners[k].x * 100}%` });
+        el.setCssStyles({ top: `${this.corners[k].y * 100}%` });
       }
     };
 
@@ -272,7 +272,7 @@ export class CoverCropModal extends Modal {
       if (rect.width <= 0 || rect.height <= 0) return;
 
       // Place loupe on the opposite top side so it is NEVER hidden under the user's finger
-      loupeWrap.style.display = "block";
+      loupeWrap.setCssStyles({ display: "block" });
       loupeWrap.toggleClass("is-right", pt.x < 0.5);
       loupeWrap.toggleClass("is-left", pt.x >= 0.5);
 
@@ -311,7 +311,7 @@ export class CoverCropModal extends Modal {
     };
 
     const hideLoupe = () => {
-      loupeWrap.style.display = "none";
+      loupeWrap.setCssStyles({ display: "none" });
     };
 
     for (const key of keys) {

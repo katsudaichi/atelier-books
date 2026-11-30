@@ -528,7 +528,7 @@ export function registerCanvasIntegration(plugin: Plugin, repo: BooksRepository)
     dismissBtn.type = "button";
     dismissBtn.className = "ab-mobile-kbd-dismiss ab-modal-kbd-dismiss";
     dismissBtn.setAttribute("aria-label", "キーボードを閉じる");
-    dismissBtn.style.display = "none";
+    dismissBtn.setCssStyles({ display: "none" });
     setIcon(dismissBtn, "keyboard");
     document.body.appendChild(dismissBtn);
 
@@ -537,12 +537,12 @@ export function registerCanvasIntegration(plugin: Plugin, repo: BooksRepository)
         const vv = window.visualViewport;
         const vvDiff = Math.max(0, window.innerHeight - (vv.height + vv.offsetTop));
         if (vvDiff > 80) {
-          dismissBtn.style.bottom = `${vvDiff + 8}px`;
+          dismissBtn.setCssStyles({ bottom: `${vvDiff + 8}px` });
         } else {
-          dismissBtn.style.bottom = "calc(var(--keyboard-height, 0px) + 8px)";
+          dismissBtn.setCssStyles({ bottom: "calc(var(--keyboard-height, 0px) + 8px)" });
         }
       } else {
-        dismissBtn.style.bottom = "calc(var(--keyboard-height, 0px) + 8px)";
+        dismissBtn.setCssStyles({ bottom: "calc(var(--keyboard-height, 0px) + 8px)" });
       }
     };
 
@@ -551,7 +551,7 @@ export function registerCanvasIntegration(plugin: Plugin, repo: BooksRepository)
       e.preventDefault();
       e.stopPropagation();
       (document.activeElement as HTMLElement | null)?.blur();
-      dismissBtn.style.display = "none";
+      dismissBtn.setCssStyles({ display: "none" });
     });
 
     const isInPluginModal = (el: HTMLElement | null): boolean =>
@@ -564,7 +564,7 @@ export function registerCanvasIntegration(plugin: Plugin, repo: BooksRepository)
     plugin.registerDomEvent(document, "focusin", (e) => {
       const target = e.target as HTMLElement | null;
       if (isInPluginModal(target)) {
-        dismissBtn.style.display = "flex";
+        dismissBtn.setCssStyles({ display: "flex" });
         updateModalKbdPos();
         window.setTimeout(updateModalKbdPos, 180);
         window.setTimeout(updateModalKbdPos, 380);
@@ -575,7 +575,7 @@ export function registerCanvasIntegration(plugin: Plugin, repo: BooksRepository)
       window.setTimeout(() => {
         const active = document.activeElement as HTMLElement | null;
         if (!isInPluginModal(active)) {
-          dismissBtn.style.display = "none";
+          dismissBtn.setCssStyles({ display: "none" });
         }
       }, 200);
     });

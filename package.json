@@ -1,6 +1,6 @@
 {
   "name": "atelier-books",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Book-per-directory bookshelf, excerpt manager, vertical and horizontal OCR, book graph, and Canvas integration.",
   "license": "MIT",
   "private": true,

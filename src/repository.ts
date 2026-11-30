@@ -17,9 +17,10 @@ function extractInlineTags(text: string): string[] {
 
 function extractWikilinks(text: string): string[] {
   const out = new Set<string>();
-  const re = /(?<!!)\[\[([^\[\]|]+)(?:\|[^\]]+)?\]\]/g;
+  const re = /\[\[([^\[\]|]+)(?:\|[^\]]+)?\]\]/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
+    if (m.index > 0 && text[m.index - 1] === "!") continue;
     out.add(m[1].trim());
   }
   return [...out];

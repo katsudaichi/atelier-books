@@ -311,8 +311,8 @@ export class BookGraphCanvas {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.canvas.width = Math.ceil(this.width * dpr);
     this.canvas.height = Math.ceil(this.height * dpr);
-    this.canvas.style.width = `${this.width}px`;
-    this.canvas.style.height = `${this.height}px`;
+    this.canvas.setCssStyles({ width: `${this.width}px` });
+    this.canvas.setCssStyles({ height: `${this.height}px` });
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
@@ -440,7 +440,7 @@ export class BookGraphCanvas {
       if (hitEx) {
         this.draggingExcerpt = hitEx;
         this.hoveredExcerpt = hitEx;
-        this.canvas.style.cursor = "grabbing";
+        this.canvas.setCssStyles({ cursor: "grabbing" });
         return;
       }
 
@@ -448,7 +448,7 @@ export class BookGraphCanvas {
       if (hitTag) {
         this.draggingTag = hitTag;
         this.hoveredTag = hitTag;
-        this.canvas.style.cursor = "grabbing";
+        this.canvas.setCssStyles({ cursor: "grabbing" });
         return;
       }
 
@@ -456,7 +456,7 @@ export class BookGraphCanvas {
       if (hitBook) {
         this.draggingBook = hitBook;
         this.hoveredBook = hitBook;
-        this.canvas.style.cursor = "grabbing";
+        this.canvas.setCssStyles({ cursor: "grabbing" });
         return;
       }
 
@@ -465,7 +465,7 @@ export class BookGraphCanvas {
       this.panStartY = sy;
       this.camStartX = this.camX;
       this.camStartY = this.camY;
-      this.canvas.style.cursor = "grabbing";
+      this.canvas.setCssStyles({ cursor: "grabbing" });
     });
 
     this.canvas.addEventListener("pointermove", (e) => {
@@ -523,8 +523,7 @@ export class BookGraphCanvas {
       this.hoveredExcerpt = this.hitTestExcerpt(w.x, w.y);
       this.hoveredTag = this.hoveredExcerpt ? null : this.hitTestTag(w.x, w.y);
       this.hoveredBook = this.hoveredExcerpt || this.hoveredTag ? null : this.hitTestBook(w.x, w.y);
-      this.canvas.style.cursor =
-        this.hoveredBook || this.hoveredTag || this.hoveredExcerpt ? "pointer" : "grab";
+      this.canvas.setCssStyles({ cursor: this.hoveredBook || this.hoveredTag || this.hoveredExcerpt ? "pointer" : "grab" });
     });
 
     this.canvas.addEventListener("pointerleave", () => {
@@ -569,7 +568,7 @@ export class BookGraphCanvas {
       this.draggingTag = null;
       this.draggingExcerpt = null;
       this.panning = false;
-      this.canvas.style.cursor = "grab";
+      this.canvas.setCssStyles({ cursor: "grab" });
     };
 
     this.canvas.addEventListener("pointerup", handlePointerEnd);

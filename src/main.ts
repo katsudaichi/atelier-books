@@ -230,7 +230,7 @@ class AtelierBooksSettingTab extends PluginSettingTab {
       const fill = track.createDiv({
         cls: `ab-usage-bar-fill${pct >= 95 ? " is-full" : pct >= 80 ? " is-warn" : ""}`,
       });
-      fill.style.width = `${pct}%`;
+      fill.setCssStyles({ width: `${pct}%` });
       box.createDiv({ text: note, cls: "ab-usage-note" });
     };
 
@@ -347,7 +347,7 @@ class AtelierBooksSettingTab extends PluginSettingTab {
         cls: "ab-color-swatch",
         attr: { "aria-label": hex, "data-color": hex },
       });
-      btn.style.backgroundColor = hex;
+      btn.setCssStyles({ backgroundColor: hex });
       btn.addEventListener("click", async () => {
         this.plugin.settings.memberColor = hex;
         colorPickerComp?.setValue(hex);

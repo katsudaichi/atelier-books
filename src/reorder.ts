@@ -33,18 +33,18 @@ export function attachSmoothReorder(options: {
 
     const placeholder = document.createElement("div");
     placeholder.className = "ab-reorder-placeholder";
-    placeholder.style.height = `${startRect.height}px`;
+    placeholder.setCssStyles({ height: `${startRect.height}px` });
     draggedEl.parentNode?.insertBefore(placeholder, draggedEl.nextSibling);
 
     document.body.appendChild(draggedEl);
     draggedEl.classList.add("is-dragging");
-    draggedEl.style.position = "fixed";
-    draggedEl.style.top = `${startRect.top}px`;
-    draggedEl.style.left = `${liftLeft}px`;
-    draggedEl.style.width = `${liftWidth}px`;
-    draggedEl.style.zIndex = "9999";
-    draggedEl.style.pointerEvents = "none";
-    draggedEl.style.margin = "0";
+    draggedEl.setCssStyles({ position: "fixed" });
+    draggedEl.setCssStyles({ top: `${startRect.top}px` });
+    draggedEl.setCssStyles({ left: `${liftLeft}px` });
+    draggedEl.setCssStyles({ width: `${liftWidth}px` });
+    draggedEl.setCssStyles({ zIndex: "9999" });
+    draggedEl.setCssStyles({ pointerEvents: "none" });
+    draggedEl.setCssStyles({ margin: "0" });
 
     // Crisp 1px pentagonal outline matching 6px rounded corners (TL, BL, BR) + 20px folded top-right edge
     let outlineSvg: SVGSVGElement | null = null;
@@ -94,7 +94,7 @@ export function attachSmoothReorder(options: {
     const scrollParent = findScrollParent(container);
     const prevScrollTouchAction = scrollParent ? scrollParent.style.touchAction : "";
     if (scrollParent) {
-      scrollParent.style.touchAction = "none";
+      scrollParent.setCssStyles({ touchAction: "none" });
     }
 
     let curX = startEvt.clientX;
@@ -118,11 +118,11 @@ export function attachSmoothReorder(options: {
         const delta = prevTop - nextTop;
         if (Math.abs(delta) < 0.5) continue;
 
-        s.style.transition = "none";
-        s.style.transform = `translateY(${delta}px)`;
+        s.setCssStyles({ transition: "none" });
+        s.setCssStyles({ transform: `translateY(${delta}px)` });
         void s.offsetHeight;
-        s.style.transition = "transform 180ms cubic-bezier(0.2, 0, 0, 1)";
-        s.style.transform = "";
+        s.setCssStyles({ transition: "transform 180ms cubic-bezier(0.2, 0, 0, 1)" });
+        s.setCssStyles({ transform: "" });
       }
     };
 
@@ -130,8 +130,8 @@ export function attachSmoothReorder(options: {
       if (!active) return;
       const nextTop = curY - pointerOffsetY;
       const nextLeft = curX - pointerOffsetX;
-      draggedEl.style.top = `${nextTop}px`;
-      draggedEl.style.left = `${nextLeft}px`;
+      draggedEl.setCssStyles({ top: `${nextTop}px` });
+      draggedEl.setCssStyles({ left: `${nextLeft}px` });
 
       const draggedMidY = nextTop + startRect.height / 2;
       const siblings = getSiblings();
@@ -207,7 +207,7 @@ export function attachSmoothReorder(options: {
         autoScrollRaf = 0;
       }
       if (scrollParent) {
-        scrollParent.style.touchAction = prevScrollTouchAction;
+        scrollParent.setCssStyles({ touchAction: prevScrollTouchAction });
       }
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
@@ -217,23 +217,23 @@ export function attachSmoothReorder(options: {
       window.removeEventListener("touchcancel", onUp);
 
       const targetRect = placeholder.getBoundingClientRect();
-      draggedEl.style.transition = "top 140ms ease, left 140ms ease";
-      draggedEl.style.top = `${targetRect.top}px`;
-      draggedEl.style.left = `${targetRect.left - padX}px`;
+      draggedEl.setCssStyles({ transition: "top 140ms ease, left 140ms ease" });
+      draggedEl.setCssStyles({ top: `${targetRect.top}px` });
+      draggedEl.setCssStyles({ left: `${targetRect.left - padX}px` });
 
       window.setTimeout(() => {
         placeholder.parentNode?.insertBefore(draggedEl, placeholder);
         placeholder.remove();
         outlineSvg?.remove();
         draggedEl.classList.remove("is-dragging");
-        draggedEl.style.position = "";
-        draggedEl.style.top = "";
-        draggedEl.style.left = "";
-        draggedEl.style.width = "";
-        draggedEl.style.zIndex = "";
-        draggedEl.style.pointerEvents = "";
-        draggedEl.style.transition = "";
-        draggedEl.style.margin = "";
+        draggedEl.setCssStyles({ position: "" });
+        draggedEl.setCssStyles({ top: "" });
+        draggedEl.setCssStyles({ left: "" });
+        draggedEl.setCssStyles({ width: "" });
+        draggedEl.setCssStyles({ zIndex: "" });
+        draggedEl.setCssStyles({ pointerEvents: "" });
+        draggedEl.setCssStyles({ transition: "" });
+        draggedEl.setCssStyles({ margin: "" });
 
         const orderedIds = Array.from(container.querySelectorAll<HTMLElement>(itemSelector)).map(getItemId);
         onReorder(orderedIds);
@@ -341,11 +341,11 @@ export function attachSmoothGridReorder(options: {
         const dy = prev.y - next.top;
         if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
 
-        s.style.transition = "none";
-        s.style.transform = `translate(${dx}px, ${dy}px)`;
+        s.setCssStyles({ transition: "none" });
+        s.setCssStyles({ transform: `translate(${dx}px, ${dy}px)` });
         void s.offsetHeight;
-        s.style.transition = "transform 180ms cubic-bezier(0.2, 0, 0, 1)";
-        s.style.transform = "";
+        s.setCssStyles({ transition: "transform 180ms cubic-bezier(0.2, 0, 0, 1)" });
+        s.setCssStyles({ transform: "" });
       }
     };
 
@@ -354,8 +354,8 @@ export function attachSmoothGridReorder(options: {
 
       const nextLeft = curX - pointerOffsetX;
       const nextTop = curY - pointerOffsetY;
-      draggedEl.style.left = `${nextLeft}px`;
-      draggedEl.style.top = `${nextTop}px`;
+      draggedEl.setCssStyles({ left: `${nextLeft}px` });
+      draggedEl.setCssStyles({ top: `${nextTop}px` });
 
       const now = performance.now();
       if (now - lastSwapAt < 170) return;
@@ -452,7 +452,7 @@ export function attachSmoothGridReorder(options: {
       scrollParent = findScrollParent(container);
       if (scrollParent) {
         prevScrollTouchAction = scrollParent.style.touchAction;
-        scrollParent.style.touchAction = "none";
+        scrollParent.setCssStyles({ touchAction: "none" });
       }
 
       startRect = draggedEl.getBoundingClientRect();
@@ -468,21 +468,21 @@ export function attachSmoothGridReorder(options: {
 
       placeholder = document.createElement("div");
       placeholder.className = "ab-grid-placeholder";
-      placeholder.style.width = `${startRect.width}px`;
-      placeholder.style.height = `${startRect.height}px`;
-      placeholder.style.justifySelf = draggedEl.style.justifySelf;
+      placeholder.setCssStyles({ width: `${startRect.width}px` });
+      placeholder.setCssStyles({ height: `${startRect.height}px` });
+      placeholder.setCssStyles({ justifySelf: draggedEl.style.justifySelf });
       draggedEl.parentNode?.insertBefore(placeholder, draggedEl.nextSibling);
 
       document.body.appendChild(draggedEl);
       draggedEl.classList.add("is-dragging");
-      draggedEl.style.position = "fixed";
-      draggedEl.style.top = `${liftTop}px`;
-      draggedEl.style.left = `${liftLeft}px`;
-      draggedEl.style.width = `${startRect.width}px`;
-      draggedEl.style.height = `${startRect.height}px`;
-      draggedEl.style.zIndex = "9999";
-      draggedEl.style.pointerEvents = "none";
-      draggedEl.style.margin = "0";
+      draggedEl.setCssStyles({ position: "fixed" });
+      draggedEl.setCssStyles({ top: `${liftTop}px` });
+      draggedEl.setCssStyles({ left: `${liftLeft}px` });
+      draggedEl.setCssStyles({ width: `${startRect.width}px` });
+      draggedEl.setCssStyles({ height: `${startRect.height}px` });
+      draggedEl.setCssStyles({ zIndex: "9999" });
+      draggedEl.setCssStyles({ pointerEvents: "none" });
+      draggedEl.setCssStyles({ margin: "0" });
 
       autoScrollRaf = window.requestAnimationFrame(tickAutoScroll);
     };
@@ -497,7 +497,7 @@ export function attachSmoothGridReorder(options: {
         autoScrollRaf = 0;
       }
       if (scrollParent) {
-        scrollParent.style.touchAction = prevScrollTouchAction;
+        scrollParent.setCssStyles({ touchAction: prevScrollTouchAction });
         scrollParent = null;
       }
       window.removeEventListener("pointermove", onMove);
@@ -556,25 +556,25 @@ export function attachSmoothGridReorder(options: {
       if (!placeholder) return;
       const ph = placeholder;
       const targetRect = ph.getBoundingClientRect();
-      draggedEl.style.transition = "top 140ms ease, left 140ms ease";
-      draggedEl.style.top = `${targetRect.top}px`;
-      draggedEl.style.left = `${targetRect.left}px`;
+      draggedEl.setCssStyles({ transition: "top 140ms ease, left 140ms ease" });
+      draggedEl.setCssStyles({ top: `${targetRect.top}px` });
+      draggedEl.setCssStyles({ left: `${targetRect.left}px` });
 
       window.setTimeout(() => {
         ph.parentNode?.insertBefore(draggedEl, ph);
         ph.remove();
         draggedEl.classList.remove("is-dragging");
-        draggedEl.style.position = "";
-        draggedEl.style.top = "";
-        draggedEl.style.left = "";
-        draggedEl.style.width = draggedEl.dataset.prevWidth ?? "";
-        draggedEl.style.height = draggedEl.dataset.prevHeight ?? "";
+        draggedEl.setCssStyles({ position: "" });
+        draggedEl.setCssStyles({ top: "" });
+        draggedEl.setCssStyles({ left: "" });
+        draggedEl.setCssStyles({ width: draggedEl.dataset.prevWidth ?? "" });
+        draggedEl.setCssStyles({ height: draggedEl.dataset.prevHeight ?? "" });
         delete draggedEl.dataset.prevWidth;
         delete draggedEl.dataset.prevHeight;
-        draggedEl.style.zIndex = "";
-        draggedEl.style.pointerEvents = "";
-        draggedEl.style.transition = "";
-        draggedEl.style.margin = "";
+        draggedEl.setCssStyles({ zIndex: "" });
+        draggedEl.setCssStyles({ pointerEvents: "" });
+        draggedEl.setCssStyles({ transition: "" });
+        draggedEl.setCssStyles({ margin: "" });
 
         const orderedIds = Array.from(container.querySelectorAll<HTMLElement>(itemSelector)).map(getItemId);
         onReorder(orderedIds);

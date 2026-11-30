@@ -228,7 +228,7 @@ function syncCjkInputWidth(inp: HTMLInputElement, fallback: string): void {
   for (const ch of str) {
     visual += /[\u0000-\u00ff]/.test(ch) ? 1 : 2;
   }
-  inp.style.width = `${Math.max(visual, 2) + 1.5}ch`;
+  inp.setCssStyles({ width: `${Math.max(visual, 2) + 1.5}ch` });
 }
 
 /* ============================================================================
@@ -330,7 +330,7 @@ export class AtelierBooksView extends ItemView {
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/*";
-    input.style.display = "none";
+    input.setCssStyles({ display: "none" });
     input.addEventListener("change", () => {
       this.isPickingFile = false;
       const f = input.files?.[0];
@@ -456,7 +456,7 @@ export class AtelierBooksView extends ItemView {
     this.activeEditors = [];
     this.focusedEditor = null;
     this.lastFocusedEditor = null;
-    if (this.mobileToolbarEl) this.mobileToolbarEl.style.display = "none";
+    if (this.mobileToolbarEl) this.mobileToolbarEl.setCssStyles({ display: "none" });
   }
 
   private markSelfMutation(): void {
@@ -540,7 +540,7 @@ export class AtelierBooksView extends ItemView {
   private setupMobileToolbarAndKeyboardScroll(): void {
     const wrap = document.createElement("div");
     wrap.className = "ab-mobile-toolbar-wrap";
-    wrap.style.display = "none";
+    wrap.setCssStyles({ display: "none" });
 
     const pill = wrap.createDiv({ cls: "ab-mobile-toolbar-pill" });
 
@@ -548,7 +548,7 @@ export class AtelierBooksView extends ItemView {
     const fileInput = document.createElement("input");
     fileInput.type = "file";
     fileInput.accept = "image/*";
-    fileInput.style.display = "none";
+    fileInput.setCssStyles({ display: "none" });
     fileInput.addEventListener("change", async () => {
       this.isPickingFile = false;
       const f = fileInput.files?.[0];
@@ -634,8 +634,8 @@ export class AtelierBooksView extends ItemView {
       e.preventDefault();
       e.stopPropagation();
       (document.activeElement as HTMLElement | null)?.blur();
-      wrap.style.display = "none";
-      this.contentEl.style.paddingBottom = "";
+      wrap.setCssStyles({ display: "none" });
+      this.contentEl.setCssStyles({ paddingBottom: "" });
       this.focusedEditor = null;
     });
 
@@ -666,16 +666,16 @@ export class AtelierBooksView extends ItemView {
         const vvDiff = Math.max(0, window.innerHeight - (vv.offsetTop + vv.height));
         if (vvDiff > 40) {
           // WebView was NOT resized by iOS; anchor just above the keyboard via bottom offset
-          wrap.style.bottom = `${vvDiff + 8}px`;
+          wrap.setCssStyles({ bottom: `${vvDiff + 8}px` });
         } else {
           // WebView WAS resized by Obsidian/Capacitor; sit cleanly at bottom of resized viewport
-          wrap.style.bottom = "calc(var(--keyboard-height, 0px) + 8px)";
+          wrap.setCssStyles({ bottom: "calc(var(--keyboard-height, 0px) + 8px)" });
         }
         if (wrap.style.display !== "none") {
-          this.contentEl.style.paddingBottom = `${Math.max(vvDiff + 120, 260)}px`;
+          this.contentEl.setCssStyles({ paddingBottom: `${Math.max(vvDiff + 120, 260)}px` });
         }
       } else {
-        wrap.style.bottom = "calc(var(--keyboard-height, 0px) + 8px)";
+        wrap.setCssStyles({ bottom: "calc(var(--keyboard-height, 0px) + 8px)" });
       }
     };
 
@@ -696,9 +696,9 @@ export class AtelierBooksView extends ItemView {
         // Show full Markdown/OCR/Image pill ONLY when editing an excerpt/memo body;
         // for search boxes & plain inputs, show only the round keyboard-dismiss button!
         const isExcerptBody = Boolean(target.closest(".ab-cm-host .cm-editor"));
-        pill.style.display = isExcerptBody ? "flex" : "none";
-        wrap.style.justifyContent = isExcerptBody ? "" : "flex-end";
-        wrap.style.display = "flex";
+        pill.setCssStyles({ display: isExcerptBody ? "flex" : "none" });
+        wrap.setCssStyles({ justifyContent: isExcerptBody ? "" : "flex-end" });
+        wrap.setCssStyles({ display: "flex" });
         updateKeyboardLayout();
         window.setTimeout(updateKeyboardLayout, 150);
         window.setTimeout(() => {
@@ -717,8 +717,8 @@ export class AtelierBooksView extends ItemView {
             (active.closest(".cm-editor") || active.tagName === "INPUT" || active.tagName === "TEXTAREA")
         );
         if (!stillEditing) {
-          wrap.style.display = "none";
-          this.contentEl.style.paddingBottom = "";
+          wrap.setCssStyles({ display: "none" });
+          this.contentEl.setCssStyles({ paddingBottom: "" });
           this.focusedEditor = null;
         }
       }, 220);
@@ -906,12 +906,12 @@ export class AtelierBooksView extends ItemView {
       value: this.shelfQuery,
     });
     const shelfSuggest = searchWrap.createDiv({ cls: "ab-suggest-menu ab-shelf-suggest" });
-    shelfSuggest.style.display = "none";
+    shelfSuggest.setCssStyles({ display: "none" });
 
     const renderShelfSuggestions = () => {
       const q = searchInput.value.trim().toLowerCase();
       if (!q) {
-        shelfSuggest.style.display = "none";
+        shelfSuggest.setCssStyles({ display: "none" });
         return;
       }
       const hits = books
@@ -924,7 +924,7 @@ export class AtelierBooksView extends ItemView {
         .slice(0, 8);
       shelfSuggest.empty();
       if (hits.length === 0) {
-        shelfSuggest.style.display = "none";
+        shelfSuggest.setCssStyles({ display: "none" });
         return;
       }
       for (const b of hits) {
@@ -942,11 +942,11 @@ export class AtelierBooksView extends ItemView {
         }
         item.addEventListener("mousedown", (e) => e.preventDefault());
         item.addEventListener("click", () => {
-          shelfSuggest.style.display = "none";
+          shelfSuggest.setCssStyles({ display: "none" });
           void this.openBook(b.id);
         });
       }
-      shelfSuggest.style.display = "block";
+      shelfSuggest.setCssStyles({ display: "block" });
     };
 
     searchInput.addEventListener("focus", renderShelfSuggestions);
@@ -957,7 +957,7 @@ export class AtelierBooksView extends ItemView {
     });
     searchInput.addEventListener("blur", () => {
       window.setTimeout(() => {
-        shelfSuggest.style.display = "none";
+        shelfSuggest.setCssStyles({ display: "none" });
       }, 160);
     });
 
@@ -1061,8 +1061,8 @@ export class AtelierBooksView extends ItemView {
 
             placeholderCard = document.createElement("div");
             placeholderCard.className = "ab-book is-loading-placeholder";
-            placeholderCard.style.width = `${cardW}px`;
-            placeholderCard.style.height = `${cardH}px`;
+            placeholderCard.setCssStyles({ width: `${cardW}px` });
+            placeholderCard.setCssStyles({ height: `${cardH}px` });
             const coverBox = placeholderCard.createDiv({ cls: "ab-cover is-loading-card" });
             const bar = coverBox.createDiv({ cls: "ab-loading-bar" });
             bar.createDiv({ cls: "ab-loading-bar-fill" });
@@ -1178,7 +1178,7 @@ export class AtelierBooksView extends ItemView {
 
     const cols = this.shelfCols;
     const grid = container.createDiv({ cls: "ab-grid" });
-    grid.style.gridTemplateColumns = `repeat(${cols}, minmax(0, 1fr))`;
+    grid.setCssStyles({ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` });
 
     const cardRatios = new Map<HTMLElement, number>();
     let cachedCellW = 0;
@@ -1203,8 +1203,8 @@ export class AtelierBooksView extends ItemView {
         cardW = Math.floor(cachedCellW);
         cardH = Math.max(40, Math.round(cardW / ratio));
       }
-      cardEl.style.width = `${cardW}px`;
-      cardEl.style.height = `${cardH}px`;
+      cardEl.setCssStyles({ width: `${cardW}px` });
+      cardEl.setCssStyles({ height: `${cardH}px` });
     };
 
     const syncGridGeometry = () => {
@@ -1220,11 +1220,11 @@ export class AtelierBooksView extends ItemView {
       cards.forEach((cardEl, idx) => {
         const colIdx = idx % cols;
         if (colIdx === 0) {
-          cardEl.style.justifySelf = "start";
+          cardEl.setCssStyles({ justifySelf: "start" });
         } else if (colIdx === cols - 1) {
-          cardEl.style.justifySelf = "end";
+          cardEl.setCssStyles({ justifySelf: "end" });
         } else {
-          cardEl.style.justifySelf = "center";
+          cardEl.setCssStyles({ justifySelf: "center" });
         }
       });
     };
@@ -1241,7 +1241,7 @@ export class AtelierBooksView extends ItemView {
         },
       });
       const colIdx = idx % cols;
-      card.style.justifySelf = colIdx === 0 ? "start" : colIdx === cols - 1 ? "end" : "center";
+      card.setCssStyles({ justifySelf: colIdx === 0 ? "start" : colIdx === cols - 1 ? "end" : "center" });
 
       const coverBox = card.createDiv({ cls: "ab-cover" });
       const coverSrc = this.repo.resolveCoverSrc(book.meta.cover, book.indexFile.path, book.meta.isbn);
@@ -1505,13 +1505,13 @@ export class AtelierBooksView extends ItemView {
       thumb.removeClass("is-fallback");
       const coverSrc = this.repo.resolveCoverSrc(book.meta.cover, book.indexFile.path, book.meta.isbn);
       if (coverSrc) {
-        thumb.style.width = "64px";
+        thumb.setCssStyles({ width: "64px" });
         const img = thumb.createEl("img", { attr: { src: coverSrc, alt: book.meta.title } });
         const syncThumbWidth = () => {
           if (img.naturalWidth > 0 && img.naturalHeight > 0) {
             const ratio = img.naturalWidth / img.naturalHeight;
             const w = Math.max(44, Math.min(116, Math.round(94 * ratio)));
-            thumb.style.width = `${w}px`;
+            thumb.setCssStyles({ width: `${w}px` });
           }
         };
         if (img.complete && img.naturalWidth > 0) {
@@ -1522,12 +1522,12 @@ export class AtelierBooksView extends ItemView {
         img.addEventListener("error", () => {
           img.remove();
           thumb.addClass("is-fallback");
-          thumb.style.width = "64px";
+          thumb.setCssStyles({ width: "64px" });
           this.renderFallbackCover(thumb, book);
         });
       } else {
         thumb.addClass("is-fallback");
-        thumb.style.width = "64px";
+        thumb.setCssStyles({ width: "64px" });
         this.renderFallbackCover(thumb, book);
         this.hydrateMissingCoverFromIsbn(book, () => {
           if (thumb.isConnected) renderThumbContent();
@@ -1577,7 +1577,7 @@ export class AtelierBooksView extends ItemView {
     const coverFileInput = document.createElement("input");
     coverFileInput.type = "file";
     coverFileInput.accept = "image/*";
-    coverFileInput.style.display = "none";
+    coverFileInput.setCssStyles({ display: "none" });
     container.appendChild(coverFileInput);
     coverFileInput.addEventListener("change", () => {
       this.isPickingFile = false;
@@ -1746,8 +1746,8 @@ export class AtelierBooksView extends ItemView {
     });
     tocTextarea.value = book.meta.toc || "";
     const autoSizeToc = () => {
-      tocTextarea.style.height = "auto";
-      tocTextarea.style.height = `${Math.max(72, tocTextarea.scrollHeight)}px`;
+      tocTextarea.setCssStyles({ height: "auto" });
+      tocTextarea.setCssStyles({ height: `${Math.max(72, tocTextarea.scrollHeight)}px` });
     };
     tocTextarea.addEventListener("input", () => {
       autoSizeToc();
@@ -2089,8 +2089,8 @@ export class AtelierBooksView extends ItemView {
       } catch {
         const ta = document.createElement("textarea");
         ta.value = textToCopy;
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
+        ta.setCssStyles({ position: "fixed" });
+        ta.setCssStyles({ opacity: "0" });
         document.body.appendChild(ta);
         ta.select();
         document.execCommand("copy");
@@ -2447,8 +2447,8 @@ export class AtelierBooksView extends ItemView {
         } catch {
           const ta = document.createElement("textarea");
           ta.value = textToCopy;
-          ta.style.position = "fixed";
-          ta.style.opacity = "0";
+          ta.setCssStyles({ position: "fixed" });
+          ta.setCssStyles({ opacity: "0" });
           document.body.appendChild(ta);
           ta.select();
           document.execCommand("copy");
@@ -2750,8 +2750,8 @@ export class AtelierGraphView extends ItemView {
 
     // Native-style collapsible Graph Settings Panel (replaces gear button when open, with ↺ and ×)
     const panel = stage.createDiv({ cls: "ab-graph-settings-panel graph-controls" });
-    panel.style.display = this.settingsOpen ? "block" : "none";
-    controlsWrap.style.display = this.settingsOpen ? "none" : "flex";
+    panel.setCssStyles({ display: this.settingsOpen ? "block" : "none" });
+    controlsWrap.setCssStyles({ display: this.settingsOpen ? "none" : "flex" });
 
     // Prevent touch/pointer events inside settings panel from panning the graph canvas underneath
     for (const evName of ["pointerdown", "touchstart", "wheel"] as const) {
@@ -2760,8 +2760,8 @@ export class AtelierGraphView extends ItemView {
 
     const togglePanel = (open: boolean) => {
       this.settingsOpen = open;
-      panel.style.display = open ? "block" : "none";
-      controlsWrap.style.display = open ? "none" : "flex";
+      panel.setCssStyles({ display: open ? "block" : "none" });
+      controlsWrap.setCssStyles({ display: open ? "none" : "flex" });
     };
 
     gearBtn.addEventListener("click", () => togglePanel(true));
@@ -2845,7 +2845,7 @@ export class AtelierGraphView extends ItemView {
         const syncFill = (v: number) => {
           const pct = Math.max(0, Math.min(100, ((v - min) / Math.max(0.0001, max - min)) * 100));
           slider.sliderEl.style.setProperty("--slider-percentage", `${pct}%`);
-          slider.sliderEl.style.background = `linear-gradient(to right, var(--interactive-accent) ${pct}%, var(--background-modifier-border) ${pct}%)`;
+          slider.sliderEl.setCssStyles({ background: `linear-gradient(to right, var(--interactive-accent) ${pct}%, var(--background-modifier-border) ${pct}%)` });
         };
         slider
           .setLimits(min, max, step)

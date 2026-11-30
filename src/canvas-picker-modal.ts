@@ -216,15 +216,15 @@ export class CanvasExcerptPickerModal extends Modal {
     });
     setIcon(bookClearBtn, "x");
     const syncClearBtn = () => {
-      bookClearBtn.style.display = this.selectedBookId || bookInput.value.trim() ? "inline-flex" : "none";
+      bookClearBtn.setCssStyles({ display: this.selectedBookId || bookInput.value.trim() ? "inline-flex" : "none" });
     };
     syncClearBtn();
 
     const suggestMenu = bookCombo.createDiv({ cls: "ab-suggest-menu" });
-    suggestMenu.style.display = "none";
+    suggestMenu.setCssStyles({ display: "none" });
 
     const hideSuggestions = () => {
-      suggestMenu.style.display = "none";
+      suggestMenu.setCssStyles({ display: "none" });
     };
 
     // 2. Second row: compact Icon+Count Insert button on LEFT + Excerpt search + Sort on right!
@@ -321,7 +321,7 @@ export class CanvasExcerptPickerModal extends Modal {
           });
         }
       }
-      suggestMenu.style.display = "block";
+      suggestMenu.setCssStyles({ display: "block" });
     };
 
     bookInput.addEventListener("focus", () => renderBookSuggestions());

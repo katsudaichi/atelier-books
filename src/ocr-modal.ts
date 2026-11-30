@@ -197,7 +197,7 @@ export class OcrScanModal extends Modal {
         this.camVideoEl.srcObject = stream;
         await this.camVideoEl.play().catch(() => undefined);
       }
-      statusEl.style.display = "none";
+      statusEl.setCssStyles({ display: "none" });
     } catch {
       statusEl.setText("カメラを起動できませんでした。左下のボタンから写真を選択してください。");
     }
@@ -451,7 +451,7 @@ export class OcrScanModal extends Modal {
     }
     if (this.clearBtnEl) {
       const hasAny = this.ranges.length > 0 || this.pendingNativeRange !== null;
-      this.clearBtnEl.style.display = hasAny ? "inline-flex" : "none";
+      this.clearBtnEl.setCssStyles({ display: hasAny ? "inline-flex" : "none" });
     }
   }
 
@@ -468,7 +468,7 @@ export class OcrScanModal extends Modal {
 
     // Measure actual tallest rendered line at a neutral reference size, then scale proportionally to fill availH
     const refSize = 15;
-    this.sheetEl.style.fontSize = `${refSize}px`;
+    this.sheetEl.setCssStyles({ fontSize: `${refSize}px` });
 
     const lineEls = Array.from(this.sheetEl.querySelectorAll(".ab-ocr-line"));
     let maxLineH = 0;
@@ -481,7 +481,7 @@ export class OcrScanModal extends Modal {
 
     // Fill ~97% of the full popup height with crisp, uniform font size
     let size = Math.min(20, Math.max(10.5, Math.floor((refSize * (availH * 0.97 / maxLineH)) * 2) / 2));
-    this.sheetEl.style.fontSize = `${size}px`;
+    this.sheetEl.setCssStyles({ fontSize: `${size}px` });
 
     // Verify no line overflows availH; step down gently if needed
     let guard = 0;
@@ -493,7 +493,7 @@ export class OcrScanModal extends Modal {
       }
       if (tallest <= availH) break;
       size -= 0.5;
-      this.sheetEl.style.fontSize = `${size}px`;
+      this.sheetEl.setCssStyles({ fontSize: `${size}px` });
       guard += 1;
     }
   }
@@ -510,8 +510,8 @@ export class OcrScanModal extends Modal {
     }
 
     this.showingPhoto = !this.showingPhoto;
-    this.sheetWrapEl.style.display = this.showingPhoto ? "none" : "";
-    this.photoWrapEl.style.display = this.showingPhoto ? "flex" : "none";
+    this.sheetWrapEl.setCssStyles({ display: this.showingPhoto ? "none" : "" });
+    this.photoWrapEl.setCssStyles({ display: this.showingPhoto ? "flex" : "none" });
 
     this.photoToggleBtnEl.empty();
     setIcon(this.photoToggleBtnEl, this.showingPhoto ? "file-text" : "image");
@@ -587,7 +587,7 @@ export class OcrScanModal extends Modal {
       attr: { "aria-label": "選択をクリア" },
     });
     setIcon(clearBtn, "rotate-ccw");
-    clearBtn.style.display = "none";
+    clearBtn.setCssStyles({ display: "none" });
     clearBtn.addEventListener("click", () => {
       this.ranges = [];
       this.pendingNativeRange = null;
@@ -611,9 +611,9 @@ export class OcrScanModal extends Modal {
       const lineEl = sheet.createDiv({ cls: "ab-ocr-line" });
       if (line.indentChars > 0) {
         if (this.writingMode === "vertical") {
-          lineEl.style.paddingTop = `${line.indentChars}em`;
+          lineEl.setCssStyles({ paddingTop: `${line.indentChars}em` });
         } else {
-          lineEl.style.paddingLeft = `${line.indentChars}em`;
+          lineEl.setCssStyles({ paddingLeft: `${line.indentChars}em` });
         }
       }
       for (const g of line.glyphs) {
@@ -648,7 +648,7 @@ export class OcrScanModal extends Modal {
 
     // 3. Original scanned photo view (hidden until toggled)
     const photoWrap = el.createDiv({ cls: "ab-ocr-photo-wrap" });
-    photoWrap.style.display = "none";
+    photoWrap.setCssStyles({ display: "none" });
     if (this.photoUrl) {
       photoWrap.createEl("img", {
         cls: "ab-ocr-photo-img",

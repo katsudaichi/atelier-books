@@ -376,11 +376,11 @@ export class InteractiveTutorial {
     const margin = 10;
 
     if (!target) {
-      this.spotlightEl.style.display = "none";
-      this.backdropEl.style.display = "block";
+      this.spotlightEl.setCssStyles({ display: "none" });
+      this.backdropEl.setCssStyles({ display: "block" });
       this.cardEl.addClass("is-centered");
-      this.cardEl.style.top = "";
-      this.cardEl.style.left = "";
+      this.cardEl.setCssStyles({ top: "" });
+      this.cardEl.setCssStyles({ left: "" });
       return;
     }
 
@@ -391,12 +391,12 @@ export class InteractiveTutorial {
     const sWidth = Math.min(vw - sLeft - 4, rect.width + pad * 2);
     const sHeight = Math.min(vh - sTop - 4, rect.height + pad * 2);
 
-    this.backdropEl.style.display = "none";
-    this.spotlightEl.style.display = "block";
-    this.spotlightEl.style.top = `${sTop}px`;
-    this.spotlightEl.style.left = `${sLeft}px`;
-    this.spotlightEl.style.width = `${sWidth}px`;
-    this.spotlightEl.style.height = `${sHeight}px`;
+    this.backdropEl.setCssStyles({ display: "none" });
+    this.spotlightEl.setCssStyles({ display: "block" });
+    this.spotlightEl.setCssStyles({ top: `${sTop}px` });
+    this.spotlightEl.setCssStyles({ left: `${sLeft}px` });
+    this.spotlightEl.setCssStyles({ width: `${sWidth}px` });
+    this.spotlightEl.setCssStyles({ height: `${sHeight}px` });
 
     this.cardEl.removeClass("is-centered");
     const cardRect = this.cardEl.getBoundingClientRect();
@@ -426,7 +426,7 @@ export class InteractiveTutorial {
       left = Math.max(margin, Math.min(vw - cardW - margin, idealLeft));
     }
 
-    this.cardEl.style.top = `${Math.round(top)}px`;
-    this.cardEl.style.left = `${Math.round(left)}px`;
+    this.cardEl.setCssStyles({ top: `${Math.round(top)}px` });
+    this.cardEl.setCssStyles({ left: `${Math.round(left)}px` });
   }
 }

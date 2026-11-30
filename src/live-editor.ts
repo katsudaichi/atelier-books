@@ -17,14 +17,34 @@ interface InlineToken {
   imageTarget?: string;
 }
 
-const INLINE_RULES: Array<{ regex: RegExp; markerLen: number; className: string }> = [
+const INLINE_RULES: Array<{
+  regex: RegExp;
+  markerLen: number;
+  className: string;
+  validate?: (text: string, index: number) => boolean;
+}> = [
   { regex: /==([^=\n]+)==/g, markerLen: 2, className: "ab-cm-mark" },
   { regex: /\*\*([^*\n]+)\*\*/g, markerLen: 2, className: "ab-cm-bold" },
   { regex: /~~([^~\n]+)~~/g, markerLen: 2, className: "ab-cm-strike" },
   { regex: /`([^`\n]+)`/g, markerLen: 1, className: "ab-cm-code" },
-  { regex: /(?<!!)\[\[([^\[\]\n]+)\]\]/g, markerLen: 2, className: "ab-cm-link" },
-  { regex: /(?<!\*)\*([^*\n]+)\*(?!\*)/g, markerLen: 1, className: "ab-cm-italic" },
-  { regex: /(?:^|(?<=[\s　]))#([^\s#.,、。()（）\[\]]+)/g, markerLen: 0, className: "ab-cm-tag" },
+  {
+    regex: /\[\[([^\[\]\n]+)\]\]/g,
+    markerLen: 2,
+    className: "ab-cm-link",
+    validate: (text, idx) => idx === 0 || text[idx - 1] !== "!",
+  },
+  {
+    regex: /\*([^*\n]+)\*(?!\*)/g,
+    markerLen: 1,
+    className: "ab-cm-italic",
+    validate: (text, idx) => idx === 0 || text[idx - 1] !== "*",
+  },
+  {
+    regex: /#([^\s#.,、。()（）\[\]]+)/g,
+    markerLen: 0,
+    className: "ab-cm-tag",
+    validate: (text, idx) => idx === 0 || /[\s　]/.test(text[idx - 1]),
+  },
 ];
 
 const IMAGE_REGEX = /!\[\[([^\[\]\n|]+)(?:\|[^\]]+)?\]\]|!\[[^\]]*\]\(([^)\n]+)\)/g;
@@ -141,6 +161,7 @@ function buildLivePreviewDecos(
     rule.regex.lastIndex = 0;
     let m: RegExpExecArray | null;
     while ((m = rule.regex.exec(docText)) !== null) {
+      if (rule.validate && !rule.validate(docText, m.index)) continue;
       tokens.push({
         from: m.index,
         to: m.index + m[0].length,

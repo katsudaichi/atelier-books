@@ -309,7 +309,7 @@ class AtelierBooksSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("自分の表示名（共有本のタグ用）")
-      .setDesc("共有本モードONの書籍で抜書きを作成すると、タグ欄に #表示名 が自動で付きます（短いニックネーム推奨）。")
+      .setDesc("Relayでフォルダを共有している書籍で抜書きを作成すると、タグ欄に #表示名 が自動で付きます（短いニックネーム推奨）。")
       .addText((text) =>
         text
           .setPlaceholder("例: かつ")

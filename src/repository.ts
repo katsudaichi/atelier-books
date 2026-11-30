@@ -101,9 +101,112 @@ function yamlString(value: string): string {
 export class BooksRepository {
   private pendingShelfOrders = new Map<string, { order: number; expiresAt: number }>();
   private pendingBookMeta = new Map<string, { patch: Partial<BookMeta>; expiresAt: number }>();
+  private relaySharedPaths = new Set<string>();
+  private relaySharedLoadedAt = 0;
 
   private cacheKey(filePath: string): string {
     return filePath.normalize("NFC");
+  }
+
+  private normalizeFolderKey(folderPath: string): string {
+    return normalizePath(folderPath).replace(/^\/+|\/+$/g, "").normalize("NFC");
+  }
+
+  private collectLiveRelayPaths(): string[] {
+    const out: string[] = [];
+    try {
+      const plugins = (
+        this.app as unknown as {
+          plugins?: {
+            enabledPlugins?: Set<string>;
+            plugins?: Record<string, Record<string, unknown>>;
+          };
+        }
+      ).plugins;
+      if (!plugins?.enabledPlugins?.has("system3-relay")) return out;
+      const relay = plugins.plugins?.["system3-relay"];
+      if (!relay) return out;
+
+      const extractFrom = (container: unknown) => {
+        if (!container) return;
+        const pushEntry = (item: unknown) => {
+          if (typeof item === "string" && item.trim()) {
+            out.push(this.normalizeFolderKey(item));
+          } else if (item && typeof item === "object" && "path" in item) {
+            const p = (item as { path?: unknown }).path;
+            if (typeof p === "string" && p.trim()) {
+              out.push(this.normalizeFolderKey(p));
+            }
+          }
+        };
+        if (Array.isArray(container)) {
+          container.forEach(pushEntry);
+        } else if (container instanceof Set || container instanceof Map) {
+          for (const v of container.values()) pushEntry(v);
+        } else if (typeof container === "object") {
+          const rec = container as Record<string, unknown>;
+          if (Array.isArray(rec.items)) rec.items.forEach(pushEntry);
+          else if (typeof (container as Iterable<unknown>)[Symbol.iterator] === "function") {
+            for (const v of container as Iterable<unknown>) pushEntry(v);
+          }
+        }
+      };
+
+      extractFrom(relay.sharedFolders);
+      const settings = relay.settings as Record<string, unknown> | undefined;
+      extractFrom(settings?.sharedFolders);
+    } catch {
+      // ignore if Relay internals change
+    }
+    return out;
+  }
+
+  async refreshRelaySharedFolders(force = false): Promise<void> {
+    const now = Date.now();
+    if (!force && now - this.relaySharedLoadedAt < 2500) return;
+    this.relaySharedLoadedAt = now;
+
+    const next = new Set<string>(this.collectLiveRelayPaths());
+    try {
+      const plugins = (
+        this.app as unknown as {
+          plugins?: { enabledPlugins?: Set<string> };
+        }
+      ).plugins;
+      if (plugins?.enabledPlugins?.has("system3-relay")) {
+        const dataPath = normalizePath(`${this.app.vault.configDir}/plugins/system3-relay/data.json`);
+        if (await this.app.vault.adapter.exists(dataPath)) {
+          const raw = await this.app.vault.adapter.read(dataPath);
+          const parsed = JSON.parse(raw) as { sharedFolders?: Array<{ path?: string }> };
+          if (Array.isArray(parsed?.sharedFolders)) {
+            for (const entry of parsed.sharedFolders) {
+              if (typeof entry?.path === "string" && entry.path.trim()) {
+                next.add(this.normalizeFolderKey(entry.path));
+              }
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore unreadable or absent Relay data.json
+    }
+    this.relaySharedPaths = next;
+  }
+
+  isBookRelayShared(bookFolderPath: string): boolean {
+    const norm = this.normalizeFolderKey(bookFolderPath);
+    if (!norm) return false;
+    const candidates = new Set<string>([
+      ...this.relaySharedPaths,
+      ...this.collectLiveRelayPaths(),
+    ]);
+    for (const sp of candidates) {
+      if (!sp) continue;
+      if (norm === sp || norm.startsWith(`${sp}/`)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   constructor(private app: App, private getRootFolder: () => string) {}

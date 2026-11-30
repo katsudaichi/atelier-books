@@ -2671,8 +2671,8 @@ body:not(.is-mobile) .modal.ab-cam-modal .modal-close-button {
   transition: box-shadow 120ms ease, opacity 120ms ease;
 }
 
-/* Shared book mode, pin toggle & colored member tags */
-.ab-share-toggle.is-active,
+/* Auto Relay shared badge, pin toggle & colored member tags */
+.ab-shared-indicator,
 .ab-pin-toggle.is-active {
   color: var(--interactive-accent) !important;
   background: color-mix(in srgb, var(--interactive-accent) 14%, transparent) !important;
@@ -2699,6 +2699,31 @@ body:not(.is-mobile) .modal.ab-cam-modal .modal-close-button {
   width: 12px;
   height: 12px;
   transform: rotate(30deg);
+}
+
+.ab-cover-shared-badge {
+  position: absolute;
+  bottom: 5px;
+  right: 5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: rgba(18, 18, 22, 0.78);
+  color: #ffffff;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.ab-cover-shared-badge svg {
+  width: 11px;
+  height: 11px;
 }
 
 .ab-color-swatches {

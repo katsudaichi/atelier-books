@@ -82,8 +82,8 @@ export const DETAIL_TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     selector: '[data-tour="detail-share"]',
-    title: "共有本モード（共同読書）",
-    body: "Relay等で共有する本でONにすると、自分の抜書きに #表示名 タグが自動で付きます。タグを押すとメンバーごとに絞り込めます。",
+    title: "共有マーク（Relay共同読書）",
+    body: "Relayで共有フォルダに登録された本には自動で共有マークが付き、新規抜書きに #表示名 タグが自動付与されます。タグを押すとメンバーごとに絞り込めます。",
     media: "detail_share",
   },
   {

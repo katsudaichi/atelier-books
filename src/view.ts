@@ -417,7 +417,9 @@ export class AtelierBooksView extends ItemView {
         // Top-bar OCR button / Lock Screen Quick OCR: create a new excerpt card with the scanned text
         if (book) {
           const curSettings = this.getSettings();
-          const sharedBy = book.meta.shared ? curSettings.memberName.trim() : "";
+          const sharedBy = this.repo.isBookRelayShared(book.folder.path)
+            ? curSettings.memberName.trim()
+            : "";
           this.markSelfMutation();
           void (async () => {
             const existing = await this.repo.listExcerpts(book);
@@ -783,6 +785,7 @@ export class AtelierBooksView extends ItemView {
     }
     container.empty();
     container.addClass("ab-root");
+    await this.repo.refreshRelaySharedFolders();
 
     const books = this.repo.listBooks();
     if (this.selectedBookPath) {
@@ -1319,6 +1322,14 @@ export class AtelierBooksView extends ItemView {
         setIcon(pinBadge, "pin");
       }
 
+      if (this.repo.isBookRelayShared(book.folder.path)) {
+        const sharedBadge = card.createDiv({
+          cls: "ab-cover-shared-badge",
+          attr: { "aria-label": "Relayで共有中" },
+        });
+        setIcon(sharedBadge, "users");
+      }
+
       card.addEventListener("click", () => void this.openBook(book.id));
     }
 
@@ -1363,7 +1374,8 @@ export class AtelierBooksView extends ItemView {
     const normIsbn = normalizeIsbn(book.meta.isbn);
     if (!isValidIsbn(normIsbn)) return;
     if (this.hydratedCoverBooks.has(book.id)) return;
-    const isMissingLocalCover = Boolean(book.meta.cover.trim()) || Boolean(book.meta.shared);
+    const isMissingLocalCover =
+      Boolean(book.meta.cover.trim()) || this.repo.isBookRelayShared(book.folder.path);
     if (!isMissingLocalCover) return;
 
     this.hydratedCoverBooks.add(book.id);
@@ -1432,56 +1444,25 @@ export class AtelierBooksView extends ItemView {
     setIcon(scanBtn, "scan-text");
     scanBtn.addEventListener("click", () => this.triggerOcrScan("new-card"));
 
-    const shareToggleBtn = navRight.createEl("button", {
-      cls: `clickable-icon ab-share-toggle${book.meta.shared ? " is-active" : ""}`,
-      attr: {
-        "aria-label": book.meta.shared
-          ? "共有本モード ON（新規抜書きに自分の名前タグを自動付与）"
-          : "共有本モード OFF（タップでON）",
-        "data-tour": "detail-share",
-      },
-    });
-    setIcon(shareToggleBtn, "users");
-    shareToggleBtn.addEventListener("click", async () => {
-      const nextShared = !Boolean(book.meta.shared);
-      book.meta.shared = nextShared;
-      shareToggleBtn.toggleClass("is-active", nextShared);
-      shareToggleBtn.setAttribute(
-        "aria-label",
-        nextShared
-          ? "共有本モード ON（新規抜書きに自分の名前タグを自動付与）"
-          : "共有本モード OFF（タップでON）"
-      );
-      this.markSelfMutation();
-      await this.repo.updateBookMeta(book, { shared: nextShared });
-      if (nextShared) {
+    if (this.repo.isBookRelayShared(book.folder.path)) {
+      const sharedIndicator = navRight.createEl("button", {
+        type: "button",
+        cls: "clickable-icon ab-shared-indicator",
+        attr: {
+          "aria-label": "Relayで共有中（新規抜書きに自分の表示名タグが自動で付きます）",
+          "data-tour": "detail-share",
+        },
+      });
+      setIcon(sharedIndicator, "users");
+      sharedIndicator.addEventListener("click", () => {
         const name = this.getSettings().memberName.trim();
-        const pluginMgr = (
-          this.app as unknown as {
-            plugins?: { enabledPlugins?: Set<string> };
-          }
-        ).plugins;
-        const relayEnabled = Boolean(pluginMgr?.enabledPlugins?.has("system3-relay"));
-        const baseMsg = name
-          ? `共有本モードON：新規抜書きに #${name} タグが付きます`
-          : "共有本モードON：設定画面で「自分の表示名」を入力するとタグが自動で付きます";
-        if (!relayEnabled) {
-          const frag = document.createDocumentFragment();
-          frag.appendText(`${baseMsg}\nフォルダ共有には `);
-          const link = document.createElement("a");
-          link.textContent = "Relay プラグインを導入";
-          link.href = "obsidian://show-plugin?id=system3-relay";
-          link.style.textDecoration = "underline";
-          frag.appendChild(link);
-          frag.appendText(" してください。");
-          new Notice(frag, 7000);
-        } else {
-          new Notice(baseMsg);
-        }
-      } else {
-        new Notice("共有本モードをOFFにしました");
-      }
-    });
+        new Notice(
+          name
+            ? `Relayで共有中の本です（新規抜書きに #${name} タグが自動で付きます）`
+            : "Relayで共有中の本です（設定画面で「自分の表示名」を入力するとタグが自動で付きます）"
+        );
+      });
+    }
 
     const canvasBtn = navRight.createEl("button", {
       cls: "clickable-icon",
@@ -2175,7 +2156,9 @@ export class AtelierBooksView extends ItemView {
       if (!savedRecord) {
         if (!creatingPromise) {
           const settings = this.getSettings();
-          const sharedBy = book.meta.shared ? settings.memberName.trim() : "";
+          const sharedBy = this.repo.isBookRelayShared(book.folder.path)
+            ? settings.memberName.trim()
+            : "";
           this.markSelfMutation();
           creatingPromise = this.repo
             .createExcerpt(book, {

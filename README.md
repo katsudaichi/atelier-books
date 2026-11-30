@@ -13,7 +13,7 @@ A book-per-directory bookshelf, reading excerpt manager, vertical/horizontal pag
 - **Vertical & Horizontal Page OCR（縦書き・横書きページスキャン）**: Scan book pages with your own Gemini API key (free tier available), select passages with touch drag, and insert directly with automatic page number extraction.
 - **Book Graph（書影グラフ）**: Force-directed graph linking book covers, tags, and excerpt nodes with adjustable physics sliders.
 - **Canvas Integration（Canvas連携）**: Insert multiple excerpts onto any Canvas via the native menu, with dog-ear styling and touch-friendly long-press drag.
-- **Shared Reading Mode（共同読書・共有本モード）**: Mark a book as shared to automatically attach colored `#member` tags to new excerpts (designed to pair cleanly with folder-sharing plugins such as **Relay**).
+- **Shared Reading with Relay（共同読書・自動共有検出）**: Books whose folders are shared via **Relay** automatically display a shared badge and attach colored `#member` tags to new excerpts.
 
 ---
 
@@ -44,9 +44,8 @@ Open **Settings → Atelier Books**:
 
 1. Install **Atelier Books** and **Relay** (`obsidian://show-plugin?id=system3-relay`, also accessible in one click from **Settings → Atelier Books → 共同読書・共有設定**) on each member's device.
 2. Share only the specific book folder (e.g. `Books/BookTitle/`) via **Relay**.
-3. Turn on **Shared Book Mode** (the people icon in the top-right of the book page).
-4. Each member's new excerpts automatically get a colored `#displayName` tag, and colliding filenames automatically deduplicate as `(1)`, `(2)`, etc.
-5. Open the book's `.canvas` file to arrange and discuss everyone's excerpts together.
+3. Atelier Books automatically detects Relay-shared book folders, displays a shared badge on the cover and detail header, and attaches each member's colored `#displayName` tag to new excerpts (colliding filenames automatically deduplicate as `(1)`, `(2)`, etc.).
+4. Open the book's `.canvas` file to arrange and discuss everyone's excerpts together.
 
 ---
 

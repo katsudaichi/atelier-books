@@ -119,20 +119,30 @@ export class BooksRepository {
     return await this.app.vault.createFolder(rootPath);
   }
 
-  resolveCoverSrc(cover: string, sourcePath: string): string | null {
+  resolveCoverSrc(cover: string, sourcePath: string, isbn?: string): string | null {
     const trimmed = cover.trim();
-    if (!trimmed) return null;
-    if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("data:")) {
-      return trimmed;
+    if (trimmed) {
+      if (/^https?:\/\//i.test(trimmed) || trimmed.startsWith("data:")) {
+        return trimmed;
+      }
+      const linkTarget = trimmed.replace(/^\[\[/, "").replace(/\]\]$/, "").split("|")[0].trim();
+      const linked = this.app.metadataCache.getFirstLinkpathDest(linkTarget, sourcePath);
+      if (linked instanceof TFile) {
+        return this.app.vault.getResourcePath(linked);
+      }
+      const direct = this.app.vault.getAbstractFileByPath(normalizePath(linkTarget));
+      if (direct instanceof TFile) {
+        return this.app.vault.getResourcePath(direct);
+      }
     }
-    const linkTarget = trimmed.replace(/^\[\[/, "").replace(/\]\]$/, "").split("|")[0].trim();
-    const linked = this.app.metadataCache.getFirstLinkpathDest(linkTarget, sourcePath);
-    if (linked instanceof TFile) {
-      return this.app.vault.getResourcePath(linked);
-    }
-    const direct = this.app.vault.getAbstractFileByPath(normalizePath(linkTarget));
-    if (direct instanceof TFile) {
-      return this.app.vault.getResourcePath(direct);
+    // Fallback: local per-vault cover cache outside shared book folders (immune to Relay free-tier image blocking!)
+    const normIsbn = (isbn ?? "").replace(/[^0-9Xx]/g, "");
+    if (normIsbn.length === 10 || normIsbn.length === 13) {
+      const cachePath = normalizePath(`${this.getRootPath()}/.covers/${normIsbn}.jpg`);
+      const cached = this.app.vault.getAbstractFileByPath(cachePath);
+      if (cached instanceof TFile) {
+        return this.app.vault.getResourcePath(cached);
+      }
     }
     return null;
   }
@@ -746,6 +756,65 @@ export class BooksRepository {
       }
     } catch {
       return remoteUrl;
+    }
+  }
+
+  /** Download and store a compressed cover in the vault-local `.covers/<isbn>.jpg` cache (outside Relay-shared book folders) */
+  async downloadCoverToLocalCache(isbn: string, remoteUrl: string): Promise<string | null> {
+    const normIsbn = isbn.replace(/[^0-9Xx]/g, "");
+    if (!normIsbn || !remoteUrl || !/^https?:\/\//i.test(remoteUrl)) return null;
+    try {
+      const res = await requestUrl({ url: remoteUrl, method: "GET", throw: false });
+      if (res.status < 200 || res.status >= 300 || res.arrayBuffer.byteLength < 1024) {
+        return null;
+      }
+      const ct = res.headers["content-type"] || res.headers["Content-Type"] || "image/jpeg";
+      const rawBlob = new Blob([res.arrayBuffer], { type: ct });
+      const objUrl = URL.createObjectURL(rawBlob);
+      let finalBlob: Blob = rawBlob;
+      try {
+        const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+          const el = new Image();
+          el.onload = () => resolve(el);
+          el.onerror = () => reject(new Error("image load failed"));
+          el.src = objUrl;
+        });
+        const maxEdge = 560;
+        const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth, img.naturalHeight));
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const compressed = await new Promise<Blob | null>((resolve) =>
+            canvas.toBlob((b) => resolve(b), "image/jpeg", 0.8)
+          );
+          if (compressed) finalBlob = compressed;
+        }
+      } finally {
+        URL.revokeObjectURL(objUrl);
+      }
+
+      const cacheDir = normalizePath(`${this.getRootPath()}/.covers`);
+      if (!(this.app.vault.getAbstractFileByPath(cacheDir) instanceof TFolder)) {
+        await this.app.vault.createFolder(cacheDir);
+      }
+      const cachePath = normalizePath(`${cacheDir}/${normIsbn}.jpg`);
+      const buf = await finalBlob.arrayBuffer();
+      const existing = this.app.vault.getAbstractFileByPath(cachePath);
+      if (existing instanceof TFile) {
+        await this.app.vault.modifyBinary(existing, buf);
+        return this.app.vault.getResourcePath(existing);
+      }
+      const created = await this.app.vault.createBinary(cachePath, buf);
+      return this.app.vault.getResourcePath(created);
+    } catch {
+      return null;
     }
   }
 

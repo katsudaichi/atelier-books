@@ -1172,7 +1172,7 @@ export class AtelierBooksView extends ItemView {
       card.style.justifySelf = colIdx === 0 ? "start" : colIdx === cols - 1 ? "end" : "center";
 
       const coverBox = card.createDiv({ cls: "ab-cover" });
-      const coverSrc = this.repo.resolveCoverSrc(book.meta.cover, book.indexFile.path);
+      const coverSrc = this.repo.resolveCoverSrc(book.meta.cover, book.indexFile.path, book.meta.isbn);
       const initialRatio = (coverSrc && this.coverRatioCache.get(coverSrc)) || 2 / 3;
       cardRatios.set(card, initialRatio);
       applyCardSize(card);
@@ -1287,15 +1287,13 @@ export class AtelierBooksView extends ItemView {
   }
 
   /**
-   * Auto-hydrate a missing local cover image from ISBN (e.g. when a book folder is shared via Relay Free Tier,
-   * which syncs .md/.canvas text files but skips binary images like cover.jpg).
-   * Saves directly to the book's local cover.jpg path without duplicating files or causing frontmatter sync loops.
+   * Auto-hydrate a missing local cover image from ISBN into `Books/.covers/<isbn>.jpg`
+   * (OUTSIDE any Relay-shared book folder so Relay free tier never deletes or conflicts with it!).
    */
   private hydrateMissingCoverFromIsbn(book: BookRecord, onReady: (src: string) => void): void {
     const normIsbn = normalizeIsbn(book.meta.isbn);
     if (!isValidIsbn(normIsbn)) return;
     if (this.hydratedCoverBooks.has(book.id)) return;
-    // Only hydrate when the book's local cover file is actually missing (or shared book with no cover)
     const isMissingLocalCover = Boolean(book.meta.cover.trim()) || Boolean(book.meta.shared);
     if (!isMissingLocalCover) return;
 
@@ -1304,16 +1302,8 @@ export class AtelierBooksView extends ItemView {
       try {
         const res = await lookupBookByIsbn(normIsbn);
         if (!res?.cover) return;
-        const localCover = await this.repo.downloadAndStoreCompressedCover(book, res.cover);
-        if (!localCover) return;
-        // Only write frontmatter if cover path actually changed (avoids unnecessary Relay sync writes!)
-        if (book.meta.cover.trim() !== localCover.trim()) {
-          book.meta.cover = localCover;
-          this.markSelfMutation();
-          await this.repo.updateBookMeta(book, { cover: localCover });
-        }
-        const resolved = this.repo.resolveCoverSrc(localCover, book.indexFile.path);
-        if (resolved) onReady(resolved);
+        const cachedSrc = await this.repo.downloadCoverToLocalCache(normIsbn, res.cover);
+        if (cachedSrc) onReady(cachedSrc);
       } catch {
         // ignore network errors silently
       }
@@ -1441,7 +1431,7 @@ export class AtelierBooksView extends ItemView {
     const renderThumbContent = () => {
       thumb.empty();
       thumb.removeClass("is-fallback");
-      const coverSrc = this.repo.resolveCoverSrc(book.meta.cover, book.indexFile.path);
+      const coverSrc = this.repo.resolveCoverSrc(book.meta.cover, book.indexFile.path, book.meta.isbn);
       if (coverSrc) {
         thumb.style.width = "64px";
         const img = thumb.createEl("img", { attr: { src: coverSrc, alt: book.meta.title } });
@@ -2645,7 +2635,7 @@ export class AtelierGraphView extends ItemView {
         id: b.id,
         title: b.meta.title,
         author: b.meta.author,
-        coverSrc: this.repo.resolveCoverSrc(b.meta.cover, b.indexFile.path),
+        coverSrc: this.repo.resolveCoverSrc(b.meta.cover, b.indexFile.path, b.meta.isbn),
         tags: b.meta.tags,
         links: [...bookLinks],
         excerpts: graphExcerpts,

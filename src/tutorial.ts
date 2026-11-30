@@ -1,44 +1,57 @@
+import { Platform } from "obsidian";
+
 export type TutorialScope = "shelf" | "detail";
+
+export type DemoKind =
+  | "welcome"
+  | "shelf-scan"
+  | "shelf-add"
+  | "shelf-tools"
+  | "shelf-graph"
+  | "detail-ocr"
+  | "detail-pin"
+  | "detail-share"
+  | "detail-canvas"
+  | "detail-cover"
+  | "detail-excerpt";
 
 export interface TutorialStep {
   selector?: string;
   title: string;
   body: string;
   note?: string;
-  /** Event type on the target element (or its descendants) that completes this step */
-  interactEvent?: "click" | "change-or-input";
-  /** Short hint shown when the step can be tried directly */
-  interactHint?: string;
+  demo: DemoKind;
 }
 
 export const SHELF_TUTORIAL_STEPS: TutorialStep[] = [
   {
     title: "Atelier Books へようこそ",
-    body: "本棚・抜書き・AI OCR・Canvas・書影グラフを1つにまとめる読書管理プラグインです。主な使い方を簡単にご案内します。",
+    body: "本棚・抜書き・AI OCR・Canvas・書影グラフを1つにまとめる読書管理プラグインです。",
     note: "設定画面の「チュートリアル」からいつでも再表示できます。",
+    demo: "welcome",
   },
   {
     selector: '[data-tour="shelf-scan"]',
     title: "バーコードで本を追加",
-    body: "本の裏表紙にあるISBNバーコードをカメラにかざすだけで、タイトル・著者・目次・書影を自動取得して本棚に追加できます。",
-    interactEvent: "click",
-    interactHint: "ボタンを押して試せます（そのまま「次へ」でもOK）",
+    body: "裏表紙のISBNバーコードをカメラにかざすだけで、タイトル・著者・目次・書影を自動取得して本棚に追加します。",
+    demo: "shelf-scan",
   },
   {
     selector: '[data-tour="shelf-add"]',
     title: "手動で本を追加",
-    body: "バーコードがない本や同人誌・PDFなどは、ここから空の本を作成してタイトルや書影を自由に登録できます。",
+    body: "バーコードがない本や同人誌・PDFなどは、ここから空の本を作成して自由に登録できます。",
+    demo: "shelf-add",
   },
   {
     selector: '[data-tour="shelf-tools"]',
     title: "検索・並び替え・列数調整",
-    body: "検索や並び替え、横並び冊数の変更ができます。「自分で決めた順」ではドラッグ＆ドロップで本の並びを自由に変えられます。",
-    interactEvent: "change-or-input",
-    interactHint: "検索や並び替えを操作すると自動で次へ進みます",
+    body: "検索や並び替え、横並び冊数の変更ができます。「自分で決めた順」ではドラッグで自由に並べ替え可能です。",
+    demo: "shelf-tools",
   },
   {
     title: "抜書き・AI OCR・書影グラフ",
-    body: "本をタップすると、ページ撮影のAI OCRや抜書き整理、本専用のCanvasが使えます。左リボンの「書影グラフ」から本同士のつながりも俯瞰できます。",
+    body: "本をタップするとAI OCRや抜書き整理、Canvasが使えます。左リボンの「書影グラフ」から本同士のつながりも俯瞰できます。",
+    demo: "shelf-graph",
   },
 ];
 
@@ -46,39 +59,39 @@ export const DETAIL_TUTORIAL_STEPS: TutorialStep[] = [
   {
     selector: '[data-tour="detail-ocr"]',
     title: "AI OCRでページをスキャン",
-    body: "本のページを撮影するだけで、縦書き・斜め撮影・書き込みがあっても高精度にテキスト化し、ページ番号も自動で認識します。",
-    note: "設定 → Atelier Books で無料の Gemini API キーを登録すると利用できます。",
+    body: "本のページを撮影するだけで、縦書き・斜め撮影・書き込みがあっても高精度にテキスト化し、ページ番号も自動認識します。",
+    note: "設定画面で無料の Gemini API キーを登録すると利用できます。",
+    demo: "detail-ocr",
   },
   {
     selector: '[data-tour="detail-pin"]',
     title: "本棚の先頭にピン留め",
     body: "今読んでいる本をピン留めすると、並び順に関係なく常に本棚の先頭に固定されます。",
-    interactEvent: "click",
-    interactHint: "ピンボタンを押して試せます（もう一度押すと戻ります）",
+    demo: "detail-pin",
   },
   {
     selector: '[data-tour="detail-share"]',
     title: "共同読書（共有本モード）",
-    body: "Relay等でフォルダを共有する本でONにすると、自分の抜書きに #表示名 タグが自動で付き、メンバーごとに色分け・絞り込みできます。",
-    interactEvent: "click",
-    interactHint: "共有ボタンを押して試せます（もう一度押すと戻ります）",
+    body: "Relay等で共有する本でONにすると、自分の抜書きに #表示名 タグが自動で付き、メンバーごとに色分け・絞り込みできます。",
+    demo: "detail-share",
   },
   {
     selector: '[data-tour="detail-canvas"]',
     title: "Canvasで思考を整理",
     body: "この本専用のCanvasを開き、抜書きカードを自由に配置したり線でつないだりして読書ノートを構造化できます。",
+    demo: "detail-canvas",
   },
   {
     selector: '[data-tour="detail-cover"]',
     title: "書影の登録・四隅補正",
-    body: "書影をタップすると写真から表紙を登録できます。斜めに撮った表紙も四隅を指定してまっすぐ補正でき、変更時は古い画像も自動で整理されます。",
+    body: "書影をタップすると写真から表紙を登録できます。斜めに撮った表紙も四隅を指定してまっすぐ補正できます。",
+    demo: "detail-cover",
   },
   {
     selector: '[data-tour="detail-add-excerpt"]',
     title: "抜書き・メモを追加",
     body: "ここから抜書きや感想を追加できます。ページ番号や章（目次から自動補完）、ドッグイヤー、#タグで素早く整理できます。",
-    interactEvent: "click",
-    interactHint: "「＋」を押して試せます（そのまま「完了」でもOK）",
+    demo: "detail-excerpt",
   },
 ];
 
@@ -89,6 +102,213 @@ export interface TutorialOptions {
   onFinish: (dontShowAgain: boolean) => void;
 }
 
+function isMobileDevice(): boolean {
+  return Platform.isMobile || Platform.isMobileApp || document.body.classList.contains("is-mobile") || window.innerWidth <= 640;
+}
+
+function renderDemoVisual(stage: HTMLElement, kind: DemoKind, mobile: boolean): void {
+  stage.empty();
+  stage.toggleClass("is-mobile-frame", mobile);
+  stage.toggleClass("is-desktop-frame", !mobile);
+
+  const device = stage.createDiv({ cls: `ab-demo-device ${mobile ? "is-phone" : "is-pc"}` });
+  if (mobile) {
+    device.createDiv({ cls: "ab-demo-notch" });
+  } else {
+    const topbar = device.createDiv({ cls: "ab-demo-winbar" });
+    topbar.createSpan({ cls: "ab-demo-win-dot" });
+    topbar.createSpan({ cls: "ab-demo-win-dot" });
+    topbar.createSpan({ cls: "ab-demo-win-dot" });
+  }
+
+  const screen = device.createDiv({ cls: `ab-demo-screen ab-demo-${kind}` });
+
+  switch (kind) {
+    case "welcome": {
+      const cols = mobile ? 3 : 5;
+      const grid = screen.createDiv({ cls: "ab-demo-grid" });
+      grid.style.gridTemplateColumns = `repeat(${cols}, 1fr)`;
+      const count = mobile ? 6 : 10;
+      for (let i = 0; i < count; i++) {
+        const b = grid.createDiv({ cls: `ab-demo-book c-${(i % 5) + 1}` });
+        b.style.animationDelay = `${i * 70}ms`;
+      }
+      break;
+    }
+
+    case "shelf-scan": {
+      const scanArea = screen.createDiv({ cls: "ab-demo-scan-box" });
+      const barcode = scanArea.createDiv({ cls: "ab-demo-barcode" });
+      for (let i = 0; i < 11; i++) {
+        barcode.createSpan({ cls: `ab-demo-bar w-${(i % 3) + 1}` });
+      }
+      scanArea.createDiv({ cls: "ab-demo-laser" });
+
+      const shelf = screen.createDiv({ cls: "ab-demo-mini-shelf" });
+      shelf.createDiv({ cls: "ab-demo-book c-accent ab-demo-pop-book" });
+      shelf.createDiv({ cls: "ab-demo-book c-2" });
+      shelf.createDiv({ cls: "ab-demo-book c-3" });
+      if (!mobile) {
+        shelf.createDiv({ cls: "ab-demo-book c-4" });
+        shelf.createDiv({ cls: "ab-demo-book c-5" });
+      }
+      break;
+    }
+
+    case "shelf-add": {
+      const top = screen.createDiv({ cls: "ab-demo-mini-toolbar" });
+      top.createSpan({ cls: "ab-demo-pill-bar" });
+      top.createSpan({ text: "+", cls: "ab-demo-plus-btn" });
+
+      const card = screen.createDiv({ cls: "ab-demo-new-book-card" });
+      card.createDiv({ cls: "ab-demo-new-cover" });
+      const lines = card.createDiv({ cls: "ab-demo-new-lines" });
+      lines.createDiv({ cls: "ab-demo-type-line l-1" });
+      lines.createDiv({ cls: "ab-demo-type-line l-2" });
+      break;
+    }
+
+    case "shelf-tools": {
+      const bar = screen.createDiv({ cls: "ab-demo-mini-toolbar" });
+      const search = bar.createDiv({ cls: "ab-demo-search-pill" });
+      search.createSpan({ cls: "ab-demo-search-caret" });
+      bar.createSpan({ cls: "ab-demo-sort-pill" });
+
+      const row = screen.createDiv({ cls: "ab-demo-reorder-row" });
+      row.createDiv({ cls: "ab-demo-book c-1 ab-demo-swap-a" });
+      row.createDiv({ cls: "ab-demo-book c-accent ab-demo-swap-b" });
+      row.createDiv({ cls: "ab-demo-book c-3" });
+      if (!mobile) {
+        row.createDiv({ cls: "ab-demo-book c-4" });
+      }
+      break;
+    }
+
+    case "shelf-graph": {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 200 100");
+      svg.setAttribute("class", "ab-demo-graph-svg");
+      const edges: Array<[number, number, number, number]> = [
+        [100, 50, 42, 26],
+        [100, 50, 156, 28],
+        [100, 50, 50, 78],
+        [100, 50, 152, 76],
+        [42, 26, 50, 78],
+      ];
+      for (const [x1, y1, x2, y2] of edges) {
+        const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        line.setAttribute("x1", String(x1));
+        line.setAttribute("y1", String(y1));
+        line.setAttribute("x2", String(x2));
+        line.setAttribute("y2", String(y2));
+        line.setAttribute("class", "ab-demo-graph-edge");
+        svg.appendChild(line);
+      }
+      const nodes: Array<[number, number, number, string]> = [
+        [100, 50, 10, "is-main"],
+        [42, 26, 7, "is-n1"],
+        [156, 28, 7, "is-n2"],
+        [50, 78, 6, "is-n3"],
+        [152, 76, 6, "is-n4"],
+      ];
+      for (const [cx, cy, r, cls] of nodes) {
+        const c = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+        c.setAttribute("cx", String(cx));
+        c.setAttribute("cy", String(cy));
+        c.setAttribute("r", String(r));
+        c.setAttribute("class", `ab-demo-graph-node ${cls}`);
+        svg.appendChild(c);
+      }
+      screen.appendChild(svg);
+      break;
+    }
+
+    case "detail-ocr": {
+      const wrap = screen.createDiv({ cls: "ab-demo-ocr-wrap" });
+      const page = wrap.createDiv({ cls: "ab-demo-vpage" });
+      for (let i = 0; i < 4; i++) {
+        page.createDiv({ cls: "ab-demo-vline" });
+      }
+      page.createDiv({ cls: "ab-demo-ocr-beam" });
+
+      const out = wrap.createDiv({ cls: "ab-demo-ocr-out" });
+      out.createDiv({ text: "p.42", cls: "ab-demo-ocr-page" });
+      out.createDiv({ cls: "ab-demo-stream-line s-1" });
+      out.createDiv({ cls: "ab-demo-stream-line s-2" });
+      out.createDiv({ cls: "ab-demo-stream-line s-3" });
+      break;
+    }
+
+    case "detail-pin": {
+      const row = screen.createDiv({ cls: "ab-demo-pin-row" });
+      const b1 = row.createDiv({ cls: "ab-demo-book c-accent ab-demo-pin-book" });
+      b1.createSpan({ cls: "ab-demo-pin-dot" });
+      row.createDiv({ cls: "ab-demo-book c-2 ab-demo-pin-other" });
+      row.createDiv({ cls: "ab-demo-book c-3" });
+      if (!mobile) {
+        row.createDiv({ cls: "ab-demo-book c-4" });
+      }
+      break;
+    }
+
+    case "detail-share": {
+      const list = screen.createDiv({ cls: "ab-demo-share-list" });
+      const c1 = list.createDiv({ cls: "ab-demo-share-card s-a" });
+      c1.createDiv({ cls: "ab-demo-mini-line w-80" });
+      c1.createSpan({ text: "#あなた", cls: "ab-demo-tag is-purple" });
+
+      const c2 = list.createDiv({ cls: "ab-demo-share-card s-b" });
+      c2.createDiv({ cls: "ab-demo-mini-line w-70" });
+      c2.createSpan({ text: "#メンバー", cls: "ab-demo-tag is-blue" });
+      break;
+    }
+
+    case "detail-canvas": {
+      const board = screen.createDiv({ cls: "ab-demo-canvas-board" });
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 180 86");
+      svg.setAttribute("class", "ab-demo-canvas-svg");
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", "M 64 30 C 90 30, 90 56, 116 56");
+      path.setAttribute("class", "ab-demo-canvas-line");
+      svg.appendChild(path);
+      board.appendChild(svg);
+
+      const n1 = board.createDiv({ cls: "ab-demo-cnode n-1" });
+      n1.createDiv({ cls: "ab-demo-mini-line w-80" });
+      n1.createDiv({ cls: "ab-demo-mini-line w-55" });
+
+      const n2 = board.createDiv({ cls: "ab-demo-cnode n-2" });
+      n2.createDiv({ cls: "ab-demo-mini-line w-75" });
+      n2.createDiv({ cls: "ab-demo-mini-line w-50" });
+      break;
+    }
+
+    case "detail-cover": {
+      const crop = screen.createDiv({ cls: "ab-demo-crop-stage" });
+      const quad = crop.createDiv({ cls: "ab-demo-crop-quad" });
+      quad.createSpan({ cls: "ab-demo-handle h-tl" });
+      quad.createSpan({ cls: "ab-demo-handle h-tr" });
+      quad.createSpan({ cls: "ab-demo-handle h-bl" });
+      quad.createSpan({ cls: "ab-demo-handle h-br" });
+      break;
+    }
+
+    case "detail-excerpt": {
+      const wrap = screen.createDiv({ cls: "ab-demo-excerpt-wrap" });
+      const card = wrap.createDiv({ cls: "ab-demo-excerpt-card" });
+      card.createDiv({ cls: "ab-demo-dogear" });
+      const meta = card.createDiv({ cls: "ab-demo-excerpt-meta" });
+      meta.createSpan({ text: "p.128", cls: "ab-demo-excerpt-page" });
+      meta.createSpan({ text: "第2章", cls: "ab-demo-excerpt-ch" });
+      card.createDiv({ cls: "ab-demo-stream-line s-1" });
+      card.createDiv({ cls: "ab-demo-stream-line s-2" });
+      card.createSpan({ text: "#メモ", cls: "ab-demo-tag is-purple" });
+      break;
+    }
+  }
+}
+
 export class InteractiveTutorial {
   private index = 0;
   private dontShowAgain = true;
@@ -97,16 +317,13 @@ export class InteractiveTutorial {
   private spotlightEl: HTMLElement | null = null;
   private cardEl: HTMLElement | null = null;
   private closed = false;
-  private advancing = false;
-  private advanceTimer: number | null = null;
-  private stepCleanup: (() => void) | null = null;
 
   private onKeyDown = (e: KeyboardEvent) => {
-    if (this.closed || this.advancing) return;
+    if (this.closed) return;
     if (e.key === "Escape") {
       e.preventDefault();
       this.finish();
-    } else if (e.key === "ArrowRight") {
+    } else if (e.key === "ArrowRight" || e.key === "Enter") {
       e.preventDefault();
       this.next();
     } else if (e.key === "ArrowLeft") {
@@ -141,11 +358,6 @@ export class InteractiveTutorial {
   destroy(): void {
     if (this.closed) return;
     this.closed = true;
-    this.clearStepListeners();
-    if (this.advanceTimer !== null) {
-      window.clearTimeout(this.advanceTimer);
-      this.advanceTimer = null;
-    }
     window.removeEventListener("keydown", this.onKeyDown, true);
     window.removeEventListener("resize", this.onRelayout);
     window.removeEventListener("scroll", this.onRelayout, true);
@@ -156,13 +368,6 @@ export class InteractiveTutorial {
     this.cardEl = null;
   }
 
-  private clearStepListeners(): void {
-    if (this.stepCleanup) {
-      this.stepCleanup();
-      this.stepCleanup = null;
-    }
-  }
-
   private finish(): void {
     const dismiss = this.opts.allowDontShowAgain ? this.dontShowAgain : false;
     this.destroy();
@@ -170,12 +375,6 @@ export class InteractiveTutorial {
   }
 
   private next(): void {
-    this.clearStepListeners();
-    this.advancing = false;
-    if (this.advanceTimer !== null) {
-      window.clearTimeout(this.advanceTimer);
-      this.advanceTimer = null;
-    }
     if (this.index + 1 >= this.opts.steps.length) {
       this.finish();
       return;
@@ -185,33 +384,9 @@ export class InteractiveTutorial {
   }
 
   private prev(): void {
-    this.clearStepListeners();
-    this.advancing = false;
-    if (this.advanceTimer !== null) {
-      window.clearTimeout(this.advanceTimer);
-      this.advanceTimer = null;
-    }
     if (this.index <= 0) return;
     this.index -= 1;
     this.renderStep();
-  }
-
-  private triggerStepSuccess(): void {
-    if (this.closed || this.advancing || !this.cardEl) return;
-    this.advancing = true;
-    this.clearStepListeners();
-
-    this.spotlightEl?.addClass("is-success");
-    const badge = this.cardEl.createDiv({ cls: "ab-tour-success-overlay" });
-    const circle = badge.createDiv({ cls: "ab-tour-success-check" });
-    circle.setText("✓");
-
-    this.advanceTimer = window.setTimeout(() => {
-      this.advanceTimer = null;
-      if (this.closed) return;
-      this.spotlightEl?.removeClass("is-success");
-      this.next();
-    }, 650);
   }
 
   private findTarget(step: TutorialStep): HTMLElement | null {
@@ -225,9 +400,6 @@ export class InteractiveTutorial {
 
   private renderStep(): void {
     if (!this.cardEl || this.closed) return;
-    this.clearStepListeners();
-    this.advancing = false;
-    this.spotlightEl?.removeClass("is-success");
 
     const step = this.opts.steps[this.index];
     const total = this.opts.steps.length;
@@ -247,11 +419,12 @@ export class InteractiveTutorial {
     });
     closeBtn.addEventListener("click", () => this.finish());
 
+    const demoStage = this.cardEl.createDiv({ cls: "ab-tour-demo" });
+    renderDemoVisual(demoStage, step.demo, isMobileDevice());
+
     this.cardEl.createDiv({ text: step.body, cls: "ab-tour-body" });
 
-    if (step.interactHint) {
-      this.cardEl.createDiv({ text: step.interactHint, cls: "ab-tour-hint" });
-    } else if (step.note) {
+    if (step.note) {
       this.cardEl.createDiv({ text: step.note, cls: "ab-tour-note" });
     }
 
@@ -280,7 +453,7 @@ export class InteractiveTutorial {
         this.renderStep();
       });
     }
-    progress.createSpan({ text: `${this.index + 1} / ${total}`, cls: "ab-tour-counter" });
+    progress.createSpan({ text: `${this.index + 1}/${total}`, cls: "ab-tour-counter" });
 
     const actions = footer.createDiv({ cls: "ab-tour-actions" });
     if (!isLast) {
@@ -312,20 +485,6 @@ export class InteractiveTutorial {
       if (rect.top < 12 || rect.bottom > window.innerHeight - 12) {
         target.scrollIntoView({ behavior: "smooth", block: "center" });
         window.setTimeout(() => this.positionCurrentStep(), 240);
-      }
-
-      if (step.interactEvent === "click") {
-        const handler = () => this.triggerStepSuccess();
-        target.addEventListener("click", handler, true);
-        this.stepCleanup = () => target.removeEventListener("click", handler, true);
-      } else if (step.interactEvent === "change-or-input") {
-        const handler = () => this.triggerStepSuccess();
-        target.addEventListener("change", handler, true);
-        target.addEventListener("input", handler, true);
-        this.stepCleanup = () => {
-          target.removeEventListener("change", handler, true);
-          target.removeEventListener("input", handler, true);
-        };
       }
     }
     this.positionCurrentStep();
@@ -366,9 +525,9 @@ export class InteractiveTutorial {
     this.cardEl.removeClass("is-centered");
     const cardRect = this.cardEl.getBoundingClientRect();
     const cardW = cardRect.width || Math.min(340, vw - margin * 2);
-    const cardH = cardRect.height || 180;
+    const cardH = cardRect.height || 300;
 
-    const gap = 14;
+    const gap = 12;
     const spaceBelow = vh - (sTop + sHeight) - margin;
     const spaceAbove = sTop - margin;
 

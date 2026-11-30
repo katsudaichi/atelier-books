@@ -333,12 +333,13 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
     };
   });
 
-  // Deduplicate overlapping glyphs (Vision API occasionally emits duplicate symbols at nearly identical coordinates)
+  // Deduplicate ONLY identical overlapping glyphs (never delete distinct narrow Latin letters like "bricolage"!)
   const deskewed: RawGlyph[] = [];
   for (const g of deskewedRaw) {
     const dup = deskewed.some(
       (existing) =>
-        Math.hypot(existing.cx - g.cx, existing.cy - g.cy) < bodySize * 0.42
+        existing.text === g.text &&
+        Math.hypot(existing.cx - g.cx, existing.cy - g.cy) < bodySize * 0.28
     );
     if (!dup) deskewed.push(g);
   }
@@ -358,8 +359,8 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
 
   const edgeGlyphs = deskewed.filter(
     (g) =>
-      g.cy < textMinY + Math.max(bodySize * 3.5, textH * 0.12) ||
-      g.cy > textMaxY - Math.max(bodySize * 3.5, textH * 0.12) ||
+      g.cy < textMinY + Math.max(bodySize * 3.8, textH * 0.12) ||
+      g.cy > textMaxY - Math.max(bodySize * 3.8, textH * 0.12) ||
       g.cx < textMinX + Math.max(bodySize * 2.5, textW * 0.08) ||
       g.cx > textMaxX - Math.max(bodySize * 2.5, textW * 0.08)
   );
@@ -367,7 +368,7 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
   // Group nearby edge glyphs into tight 2D connected components (respecting digit spacing, never merging distant blocks)
   const visited = new Set<RawGlyph>();
   const edgeComponents: RawGlyph[][] = [];
-  const proximity = bodySize * 1.45;
+  const proximity = bodySize * 1.35;
 
   for (const seed of edgeGlyphs) {
     if (visited.has(seed)) continue;
@@ -388,7 +389,7 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
     edgeComponents.push(comp);
   }
 
-  // Score candidate page-number components: prefer isolated 1-4 digit groups at outer top/bottom corners
+  // Score candidate page-number components: prefer isolated 1-4 digit groups at outer top/bottom margins
   let bestPageScore = -1;
   let bestPageComp: RawGlyph[] | null = null;
   let bestPageNum = "";
@@ -410,11 +411,11 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
     const text = ordered.map((g) => g.text).join("");
     const maybePage = normalizeKanjiPageNumber(text);
 
-    // Strip isolated pure-digit noise at outer edges even if >2500 (never leak into body text!)
+    // Isolated check (tightened to 1.05 * bodySize so running-header page numbers like p.23 above line 1 are detected!)
     const isIsolated = !deskewed.some(
       (g) =>
         !comp.includes(g) &&
-        comp.some((cg) => Math.hypot(g.cx - cg.cx, g.cy - cg.cy) < bodySize * 1.5)
+        comp.some((cg) => Math.hypot(g.cx - cg.cx, g.cy - cg.cy) < bodySize * 1.05)
     );
     if (!isIsolated) continue;
 
@@ -440,79 +441,200 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
     for (const g of bestPageComp) pageNumGlyphSet.add(g);
   }
 
-  // Filter tiny furigana/ruby while preserving punctuation (and exclude detected page number glyphs)
-  const minRubyThreshold = bodySize * 0.56;
+  // Filter tiny furigana/ruby while preserving normal punctuation & rotated Latin letters
+  const minRubyThreshold = bodySize * 0.62;
   const punctRe = /^[。、.,「」『』（）()・ー―…！？!?：:；;'"’”\-–—]$/;
+  const smallKanaRe = /^[ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヶヵ]$/;
+  const latinRe = /^[A-Za-z0-9]$/;
   const mainGlyphs = deskewed.filter((g) => {
     if (pageNumGlyphSet.has(g)) return false;
-    if (punctRe.test(g.text)) return true;
-    return Math.max(g.w, g.h) >= minRubyThreshold;
+    const size = Math.max(g.w, g.h);
+    if (latinRe.test(g.text)) return size >= bodySize * 0.34;
+    if (punctRe.test(g.text)) return size >= bodySize * 0.24;
+    if (smallKanaRe.test(g.text)) return size >= bodySize * 0.52;
+    return size >= minRubyThreshold;
   });
 
-  // Cluster into lines preserving book line breaks
-  const lineTol = bodySize * 0.54;
-  type Cluster = { axisMean: number; items: typeof mainGlyphs };
-  const clusters: Cluster[] = [];
+  // 2. Reading-axis-first tail-tracking clustering (follows curved/tilted book columns smoothly without ever splitting lines!)
+  const crossOf = (g: RawGlyph) => (mode === "vertical" ? g.cx : g.cy);
+  const alongOf = (g: RawGlyph) => (mode === "vertical" ? g.cy : g.cx);
 
-  const sortedForCluster = [...mainGlyphs].sort((a, b) =>
-    mode === "vertical" ? b.cx - a.cx || a.cy - b.cy : a.cy - b.cy || a.cx - b.cx
+  type Cluster = {
+    axisMean: number;
+    tailAxis: number;
+    lastAlong: number;
+    lastParaId: number;
+    items: RawGlyph[];
+  };
+
+  const updateClusterStats = (c: Cluster) => {
+    const tailSlice = c.items.slice(-4);
+    c.tailAxis = tailSlice.reduce((s, item) => s + crossOf(item), 0) / tailSlice.length;
+    c.axisMean = median(c.items.map(crossOf));
+    const last = c.items[c.items.length - 1];
+    c.lastAlong = alongOf(last);
+    c.lastParaId = last.paraId;
+  };
+
+  const clusters: Cluster[] = [];
+  const baseTol = bodySize * 0.56;
+  const contTol = bodySize * 0.68;
+
+  // Sweep strictly along the reading axis (top->bottom for vertical, left->right for horizontal)
+  const sortedAlong = [...mainGlyphs].sort((a, b) =>
+    mode === "vertical" ? a.cy - b.cy || b.cx - a.cx : a.cx - b.cx || a.cy - b.cy
   );
 
-  for (const g of sortedForCluster) {
-    const axisVal = mode === "vertical" ? g.cx : g.cy;
+  for (const g of sortedAlong) {
+    const crossVal = crossOf(g);
+    const alongVal = alongOf(g);
     let best: Cluster | null = null;
     let bestDist = Infinity;
+
     for (const c of clusters) {
-      const d = Math.abs(axisVal - c.axisMean);
-      if (d <= lineTol && d < bestDist) {
+      const d = Math.abs(crossVal - c.tailAxis);
+      const alongStep = alongVal - c.lastAlong;
+      const isContinuation =
+        alongStep >= -bodySize * 0.45 &&
+        alongStep <= bodySize * 2.2 &&
+        (g.paraId === c.lastParaId || alongStep <= bodySize * 1.45);
+      const tol = isContinuation ? contTol : baseTol;
+      if (d <= tol && d < bestDist) {
         best = c;
         bestDist = d;
       }
     }
+
     if (best) {
       best.items.push(g);
-      best.axisMean =
-        best.items.reduce((sum, item) => sum + (mode === "vertical" ? item.cx : item.cy), 0) /
-        best.items.length;
+      updateClusterStats(best);
     } else {
-      clusters.push({ axisMean: axisVal, items: [g] });
+      clusters.push({
+        axisMean: crossVal,
+        tailAxis: crossVal,
+        lastAlong: alongVal,
+        lastParaId: g.paraId,
+        items: [g],
+      });
     }
   }
 
-  // Sort clusters in authentic reading order
-  clusters.sort((a, b) => (mode === "vertical" ? b.axisMean - a.axisMean : a.axisMean - b.axisMean));
-
-  for (const c of clusters) {
+  // Sort items inside each cluster in authentic reading order
+  const sortClusterItems = (c: Cluster) => {
     if (mode === "vertical") {
-      // Top-to-bottom, with left-to-right tiebreak for side-by-side tate-chu-yoko digits
       c.items.sort((a, b) =>
         Math.abs(a.cy - b.cy) < bodySize * 0.35 ? a.cx - b.cx : a.cy - b.cy
       );
     } else {
       c.items.sort((a, b) => a.cx - b.cx);
     }
+    updateClusterStats(c);
+  };
+  for (const c of clusters) sortClusterItems(c);
+
+  // 3. Merge disjoint fragments that belong to the same continuous curved column/line
+  let merged = true;
+  while (merged) {
+    merged = false;
+    for (let i = 0; i < clusters.length && !merged; i++) {
+      for (let j = i + 1; j < clusters.length && !merged; j++) {
+        const a = clusters[i];
+        const b = clusters[j];
+        const aStart = alongOf(a.items[0]);
+        const aEnd = alongOf(a.items[a.items.length - 1]);
+        const bStart = alongOf(b.items[0]);
+        const bEnd = alongOf(b.items[b.items.length - 1]);
+
+        let upper: Cluster | null = null;
+        let lower: Cluster | null = null;
+        if (aEnd < bStart - bodySize * 0.1) {
+          upper = a;
+          lower = b;
+        } else if (bEnd < aStart - bodySize * 0.1) {
+          upper = b;
+          lower = a;
+        }
+        if (!upper || !lower) continue;
+
+        const gap = alongOf(lower.items[0]) - alongOf(upper.items[upper.items.length - 1]);
+        const junctionCrossDiff = Math.abs(
+          crossOf(lower.items[0]) - crossOf(upper.items[upper.items.length - 1])
+        );
+        if (gap <= bodySize * 1.9 && junctionCrossDiff <= bodySize * 0.72) {
+          upper.items.push(...lower.items);
+          sortClusterItems(upper);
+          clusters.splice(upper === a ? j : i, 1);
+          merged = true;
+        }
+      }
+    }
   }
 
-  // Split a cluster if a separate paragraph/heading sits in the same column with a clear gap (e.g. bold section heading above body text)
+  // Sort clusters in authentic reading order (right->left for vertical, top->bottom for horizontal)
+  clusters.sort((a, b) => (mode === "vertical" ? b.axisMean - a.axisMean : a.axisMean - b.axisMean));
+
+  // 4. Prune tiny gutter ruby / footnote marker clusters sitting between regular body columns
+  const substantialClusters = clusters.filter((c) => c.items.length >= 6);
+  const pitches: number[] = [];
+  for (let i = 1; i < substantialClusters.length; i++) {
+    const d = Math.abs(substantialClusters[i].axisMean - substantialClusters[i - 1].axisMean);
+    if (d > bodySize * 0.9 && d < bodySize * 3.2) pitches.push(d);
+  }
+  const medianPitch = pitches.length > 0 ? median(pitches) : bodySize * 1.65;
+
+  const prunedClusters = clusters.filter((c) => {
+    if (c.items.length >= 6) return true;
+    const text = c.items.map((g) => g.text).join("").trim();
+    if (!text) return false;
+    // Drop pure punctuation/parentheses/tilde/dash noise clusters like "(〜)", "ー"
+    if (/^[()（）〜~・ー―\-–—。、.,0-9０-９]{1,4}$/.test(text)) return false;
+
+    // Check if this tiny cluster sits tightly in the gutter next to a substantial body column
+    const minDistToBody = substantialClusters.reduce(
+      (min, sc) => Math.min(min, Math.abs(sc.axisMean - c.axisMean)),
+      Infinity
+    );
+    const avgGlyphSize =
+      c.items.reduce((sum, g) => sum + Math.max(g.w, g.h), 0) / Math.max(1, c.items.length);
+
+    if (minDistToBody < medianPitch * 0.68 && (c.items.length <= 4 || avgGlyphSize < bodySize * 0.85)) {
+      return false;
+    }
+    return true;
+  });
+
+  // 5. Split a cluster ONLY if a separate bold heading sits above body text with a clear wide gap (> 1.8 * bodySize)
   const splitClusters: Cluster[] = [];
-  for (const c of clusters) {
+  for (const c of prunedClusters) {
     if (c.items.length < 2) {
       splitClusters.push(c);
       continue;
     }
-    let curGroup: typeof mainGlyphs = [c.items[0]];
+    let curGroup: RawGlyph[] = [c.items[0]];
     for (let i = 1; i < c.items.length; i++) {
       const prev = c.items[i - 1];
       const cur = c.items[i];
-      const alongGap = mode === "vertical" ? cur.cy - prev.cy : cur.cx - prev.cx;
-      if (cur.paraId !== prev.paraId && alongGap > bodySize * 1.55) {
-        splitClusters.push({ axisMean: c.axisMean, items: curGroup });
+      const alongGap = alongOf(cur) - alongOf(prev);
+      if (cur.paraId !== prev.paraId && alongGap > bodySize * 1.85) {
+        splitClusters.push({
+          axisMean: c.axisMean,
+          tailAxis: c.tailAxis,
+          lastAlong: alongOf(curGroup[curGroup.length - 1]),
+          lastParaId: curGroup[curGroup.length - 1].paraId,
+          items: curGroup,
+        });
         curGroup = [cur];
       } else {
         curGroup.push(cur);
       }
     }
-    splitClusters.push({ axisMean: c.axisMean, items: curGroup });
+    splitClusters.push({
+      axisMean: c.axisMean,
+      tailAxis: c.tailAxis,
+      lastAlong: alongOf(curGroup[curGroup.length - 1]),
+      lastParaId: curGroup[curGroup.length - 1].paraId,
+      items: curGroup,
+    });
   }
 
   const bodyClusters = splitClusters;

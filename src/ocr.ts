@@ -970,54 +970,78 @@ export async function scanBookPageWithGemini(
     "7. Do NOT summarize, correct, modernize, or invent any text. Transcribe strictly what is printed.",
   ].join("\n");
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(key)}`;
+  const candidateModels = [
+    "gemini-3.6-flash",
+    "gemini-flash-latest",
+    "gemini-3.5-flash",
+    "gemini-flash-lite-latest",
+  ];
 
-  const response = await requestUrl({
-    url,
-    method: "POST",
-    contentType: "application/json",
-    body: JSON.stringify({
-      contents: [
-        {
-          role: "user",
-          parts: [
-            { text: prompt },
-            { inline_data: { mime_type: "image/jpeg", data: base64 } },
-          ],
-        },
-      ],
-      generationConfig: {
-        temperature: 0,
-        thinkingConfig: { thinkingBudget: 0 },
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: "OBJECT",
-          properties: {
-            writingMode: { type: "STRING", enum: ["vertical", "horizontal"] },
-            pageNumber: { type: "STRING" },
-            lines: {
-              type: "ARRAY",
-              items: {
-                type: "OBJECT",
-                properties: {
-                  text: { type: "STRING" },
-                  indent: { type: "INTEGER" },
-                },
-                required: ["text", "indent"],
+  const payload = JSON.stringify({
+    contents: [
+      {
+        role: "user",
+        parts: [
+          { text: prompt },
+          { inline_data: { mime_type: "image/jpeg", data: base64 } },
+        ],
+      },
+    ],
+    generationConfig: {
+      temperature: 0,
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: "OBJECT",
+        properties: {
+          writingMode: { type: "STRING", enum: ["vertical", "horizontal"] },
+          pageNumber: { type: "STRING" },
+          lines: {
+            type: "ARRAY",
+            items: {
+              type: "OBJECT",
+              properties: {
+                text: { type: "STRING" },
+                indent: { type: "INTEGER" },
               },
+              required: ["text", "indent"],
             },
           },
-          required: ["writingMode", "pageNumber", "lines"],
         },
+        required: ["writingMode", "pageNumber", "lines"],
       },
-    }),
+    },
   });
 
-  if (response.status >= 400) {
-    const msg = response.json?.error?.message || `HTTP ${response.status}`;
-    const err = new Error(`Gemini API エラー (${response.status}): ${msg}`) as Error & { status?: number };
-    err.status = response.status;
-    throw err;
+  let response: Awaited<ReturnType<typeof requestUrl>> | null = null;
+  let lastError: Error | null = null;
+
+  for (const model of candidateModels) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
+    try {
+      const res = await requestUrl({
+        url,
+        method: "POST",
+        contentType: "application/json",
+        body: payload,
+        throw: false,
+      });
+      if (res.status < 400) {
+        response = res;
+        break;
+      }
+      const msg = res.json?.error?.message || `HTTP ${res.status}`;
+      lastError = new Error(`Gemini API エラー (${res.status}): ${msg}`);
+      // Retry next Flash model on 404 (deprecated model) or 503/429 (temporary overload/quota)
+      if (res.status !== 404 && res.status !== 503 && res.status !== 429) {
+        throw lastError;
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err : new Error(String(err));
+    }
+  }
+
+  if (!response) {
+    throw lastError ?? new Error("Gemini APIの呼び出しに失敗しました");
   }
 
   const rawText: string =

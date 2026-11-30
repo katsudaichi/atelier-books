@@ -119,14 +119,12 @@ function decorateCanvasExcerptNodes(
         metaLeft.createSpan({ text: chapter, cls: "ab-cn-chapter" });
       }
       if (byName) {
-        const memberPill = metaLeft.createSpan({ cls: "ab-cn-member-tag" });
+        const memberPill = metaLeft.createSpan({ cls: "ab-cn-member-tag", text: `#${byName}` });
         const fallbackColors = ["#7c6bf0", "#3b82f6", "#10b981", "#f59e0b", "#ef4444", "#06b6d4", "#ec4899", "#64748b"];
         let h = 0;
         for (let i = 0; i < byName.length; i++) h = (h * 31 + byName.charCodeAt(i)) >>> 0;
         const resolvedColor = /^#[0-9a-fA-F]{3,8}$/.test(byColor) ? byColor : fallbackColors[h % fallbackColors.length];
         memberPill.style.setProperty("--ab-member-color", resolvedColor);
-        memberPill.createSpan({ cls: "ab-member-dot" });
-        memberPill.createSpan({ text: `#${byName}` });
       }
 
       const removeBtn = headerEl.createEl("button", {

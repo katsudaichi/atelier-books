@@ -2484,14 +2484,12 @@ export class AtelierBooksView extends ItemView {
       if (item.by) {
         const tagFooter = row.createDiv({ cls: "ab-item-tags" });
         const color = resolveMemberColor(item.by, item.byColor);
-        const pill = tagFooter.createEl("button", {
-          type: "button",
+        const pill = tagFooter.createEl("span", {
           cls: "ab-member-tag",
-          attr: { title: `${item.by} の抜書きで絞り込む` },
+          text: `#${item.by}`,
+          attr: { role: "button", title: `${item.by} の抜書きで絞り込む` },
         });
         pill.style.setProperty("--ab-member-color", color);
-        pill.createSpan({ cls: "ab-member-dot" });
-        pill.createSpan({ text: `#${item.by}` });
         pill.addEventListener("click", (e) => {
           e.stopPropagation();
           const targetQ = item.by ?? "";

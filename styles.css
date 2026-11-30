@@ -2729,22 +2729,21 @@ body:not(.is-mobile) .modal.ab-cam-modal .modal-close-button {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 8px;
+  margin-top: 6px;
 }
 
 .ab-member-tag,
 .ab-cn-member-tag {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
+  padding: 1px 8px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
-  line-height: 1.4;
+  line-height: 1.45;
   color: var(--ab-member-color, var(--interactive-accent));
-  background: color-mix(in srgb, var(--ab-member-color, var(--interactive-accent)) 13%, transparent);
-  border: 1px solid color-mix(in srgb, var(--ab-member-color, var(--interactive-accent)) 32%, transparent);
+  background: color-mix(in srgb, var(--ab-member-color, var(--interactive-accent)) 16%, transparent);
+  border: none;
   box-shadow: none;
   flex-shrink: 0;
 }
@@ -2753,12 +2752,9 @@ body:not(.is-mobile) .modal.ab-cam-modal .modal-close-button {
   cursor: pointer;
 }
 
-.ab-member-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--ab-member-color, var(--interactive-accent));
-  flex-shrink: 0;
+.ab-cn-member-tag {
+  font-size: 11px;
+  padding: 0 7px;
 }
 
 /* OCR API free-tier usage bars in Settings */

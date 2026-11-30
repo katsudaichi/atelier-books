@@ -1,6 +1,6 @@
 import { App, Modal, Notice, setIcon } from "obsidian";
 import {
-  scanBookPage,
+  scanBookPageWithGemini,
   type OcrPageResult,
   type WritingMode,
 } from "./ocr";
@@ -56,6 +56,8 @@ export class OcrScanModal extends Modal {
   private camVideoEl: HTMLVideoElement | null = null;
   private camCapturing = false;
   private closed = false;
+  private abortCtrl: AbortController | null = null;
+  private hasRenderedStream = false;
 
   constructor(
     app: App,
@@ -63,9 +65,8 @@ export class OcrScanModal extends Modal {
       file?: File;
       bookTitle?: string;
       geminiApiKey: string;
-      visionApiKey: string;
       ellipsis: string;
-      onEngineUsed?: (engine: "gemini" | "vision") => void;
+      onUsed?: () => void;
       onInsert: (payload: { text: string; pageNumber: string }) => void;
     }
   ) {
@@ -90,6 +91,8 @@ export class OcrScanModal extends Modal {
 
   onClose(): void {
     this.closed = true;
+    this.abortCtrl?.abort();
+    this.abortCtrl = null;
     this.stopCameraStream();
     document.removeEventListener("selectionchange", this.onSelectionChangeBound);
     window.removeEventListener("resize", this.onResizeBound);
@@ -283,16 +286,34 @@ export class OcrScanModal extends Modal {
   }
 
   private async runScan(file: File): Promise<void> {
+    this.abortCtrl?.abort();
+    this.abortCtrl = new AbortController();
+    this.hasRenderedStream = false;
+
     try {
-      const { result: scanned, engine, fellBack } = await scanBookPage(file, {
-        geminiApiKey: this.options.geminiApiKey,
-        visionApiKey: this.options.visionApiKey,
+      const scanned = await scanBookPageWithGemini(file, this.options.geminiApiKey, {
+        signal: this.abortCtrl.signal,
+        onProgress: (partial) => {
+          if (this.closed) return;
+          // Don't disrupt if the user has already started dragging a text selection
+          const hasSelection =
+            this.ranges.length > 0 ||
+            this.pendingNativeRange !== null ||
+            Boolean(window.getSelection()?.toString().trim());
+          if (hasSelection && this.hasRenderedStream) return;
+
+          this.result = partial;
+          this.writingMode = partial.writingMode;
+          if (!this.pageNumber && partial.detectedPageNumber) {
+            this.pageNumber = partial.detectedPageNumber;
+          }
+          this.hasRenderedStream = true;
+          this.showingPhoto = false;
+          this.renderPageSelector();
+        },
       });
       if (this.closed) return;
-      this.options.onEngineUsed?.(engine);
-      if (fellBack) {
-        new Notice("Gemini制限のためCloud Visionで読み取りました");
-      }
+      this.options.onUsed?.();
       if (scanned.glyphs.length === 0) {
         new Notice("文字を検出できませんでした");
         this.close();
@@ -300,13 +321,18 @@ export class OcrScanModal extends Modal {
       }
       this.result = scanned;
       this.writingMode = scanned.writingMode;
-      this.pageNumber = scanned.detectedPageNumber;
-      this.ranges = [];
-      this.pendingNativeRange = null;
-      this.showingPhoto = false;
-      this.renderPageSelector();
+      if (!this.pageNumber && scanned.detectedPageNumber) {
+        this.pageNumber = scanned.detectedPageNumber;
+      }
+      // Only reset selection if user hadn't already started selecting during streaming
+      if (!this.hasRenderedStream || (this.ranges.length === 0 && !this.pendingNativeRange)) {
+        this.ranges = [];
+        this.pendingNativeRange = null;
+        this.showingPhoto = false;
+        this.renderPageSelector();
+      }
     } catch (err) {
-      if (this.closed) return;
+      if (this.closed || this.abortCtrl?.signal.aborted) return;
       console.error(err);
       new Notice(err instanceof Error ? err.message : "スキャンに失敗しました");
       this.close();

@@ -35,7 +35,7 @@ A book-per-directory bookshelf, reading excerpt manager, vertical/horizontal pag
 Open **Settings → Atelier Books**:
 
 1. **Books Root Folder（書籍フォルダ）**: Root directory storing one folder per book (default: `Books`).
-2. **Google Cloud Vision API Key（任意・OCR用）**: Optional user-supplied API key for page OCR (Google Cloud Vision provides a free tier of 1,000 pages/month). Stored locally in `data.json` only.
+2. **Gemini API Key（任意・OCR用）**: Optional user-supplied API key from Google AI Studio (free tier available) for page OCR. Stored locally in `data.json` only.
 3. **Shared Reading Profile（共同読書・共有設定）**: Set your short display name (e.g., `かつ`) and member color for shared books.
 
 ---
@@ -57,7 +57,7 @@ All network requests are initiated only by explicit user action (ISBN lookup or 
 - **ISBN / Book Metadata & Cover Lookup** (only when scanning an ISBN or clicking ISBN lookup):
   - [openBD](https://openbd.jp/), [NDL Search (National Diet Library)](https://ndlsearch.ndl.go.jp/), [Google Books API](https://developers.google.com/books), [Open Library](https://openlibrary.org/), [Hanmoto.com](https://www.hanmoto.com/), and [Kinokuniya](https://www.kinokuniya.co.jp/).
 - **Page OCR** (only when the user enters their own API key and triggers a page scan):
-  - [Gemini API](https://ai.google.dev/) (`generativelanguage.googleapis.com`, recommended — Gemini 2.5 Flash) and/or [Google Cloud Vision API](https://cloud.google.com/vision) (`vision.googleapis.com`, fallback). Images are sent directly from your device using your own API key; no third-party relay server is used.
+  - [Gemini API](https://ai.google.dev/) (`generativelanguage.googleapis.com`). Images are sent directly from your device using your own API key; no third-party relay server is used.
 
 ---
 

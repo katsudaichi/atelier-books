@@ -264,7 +264,7 @@ export class AtelierBooksView extends ItemView {
     leaf: WorkspaceLeaf,
     private repo: BooksRepository,
     private getSettings: () => AtelierBooksSettings,
-    private onOcrEngineUsed?: (engine: "gemini" | "vision") => void
+    private onOcrUsed?: () => void
   ) {
     super(leaf);
   }
@@ -325,8 +325,8 @@ export class AtelierBooksView extends ItemView {
 
   triggerOcrScan(mode: "editor" | "new-card" = "new-card"): void {
     const settings = this.getSettings();
-    if (!settings.geminiApiKey.trim() && !settings.googleVisionApiKey.trim()) {
-      new Notice("設定 → Atelier Books で Gemini API キー（または Google Cloud Vision API キー）を設定してください");
+    if (!settings.geminiApiKey.trim()) {
+      new Notice("設定 → Atelier Books で Gemini API キーを設定してください");
       return;
     }
     this.ocrTargetMode = mode;
@@ -381,9 +381,8 @@ export class AtelierBooksView extends ItemView {
       file,
       bookTitle: book?.meta.title,
       geminiApiKey: settings.geminiApiKey,
-      visionApiKey: settings.googleVisionApiKey,
       ellipsis: settings.ocrEllipsis || " |...| ",
-      onEngineUsed: (engine) => this.onOcrEngineUsed?.(engine),
+      onUsed: () => this.onOcrUsed?.(),
       onInsert: ({ text, pageNumber }) => {
         if (targetEditor) {
           // Set page number FIRST so draft creation immediately captures the detected page!

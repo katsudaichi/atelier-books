@@ -35,14 +35,11 @@ export interface OcrUsageStats {
   geminiDate: string; // YYYY-MM-DD (America/Los_Angeles reset window)
   geminiCount: number;
   geminiDailyLimit: number;
-  visionMonth: string; // YYYY-MM
-  visionCount: number;
 }
 
 export interface AtelierBooksSettings {
   booksRootFolder: string;
   geminiApiKey: string;
-  googleVisionApiKey: string;
   ocrEllipsis: string;
   memberName: string;
   memberColor: string;
@@ -53,7 +50,6 @@ export interface AtelierBooksSettings {
 export const DEFAULT_SETTINGS: AtelierBooksSettings = {
   booksRootFolder: "Books",
   geminiApiKey: "",
-  googleVisionApiKey: "",
   ocrEllipsis: " |...| ",
   memberName: "",
   memberColor: "#7c6bf0",

@@ -24,7 +24,7 @@ export default class AtelierBooksPlugin extends Plugin {
           leaf,
           this.repo,
           () => this.settings,
-          (engine) => void this.recordOcrUsage(engine)
+          () => void this.recordOcrUsage()
         )
     );
 
@@ -135,8 +135,6 @@ export default class AtelierBooksPlugin extends Plugin {
     geminiDate: string;
     geminiCount: number;
     geminiDailyLimit: number;
-    visionMonth: string;
-    visionCount: number;
   } {
     // Gemini free-tier daily quota resets at midnight Pacific Time
     let geminiDate: string;
@@ -150,26 +148,18 @@ export default class AtelierBooksPlugin extends Plugin {
     } catch {
       geminiDate = new Date().toISOString().slice(0, 10);
     }
-    const now = new Date();
-    const visionMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
     const cur = this.settings.ocrUsage;
     const geminiDailyLimit = cur?.geminiDailyLimit && cur.geminiDailyLimit > 0 ? cur.geminiDailyLimit : 250;
     return {
       geminiDate,
       geminiCount: cur?.geminiDate === geminiDate ? cur.geminiCount : 0,
       geminiDailyLimit,
-      visionMonth,
-      visionCount: cur?.visionMonth === visionMonth ? cur.visionCount : 0,
     };
   }
 
-  async recordOcrUsage(engine: "gemini" | "vision"): Promise<void> {
+  async recordOcrUsage(): Promise<void> {
     const usage = this.getNormalizedOcrUsage();
-    if (engine === "gemini") {
-      usage.geminiCount += 1;
-    } else {
-      usage.visionCount += 1;
-    }
+    usage.geminiCount += 1;
     this.settings.ocrUsage = usage;
     await this.saveSettings();
   }
@@ -223,8 +213,8 @@ class AtelierBooksSettingTab extends PluginSettingTab {
     const usage = this.plugin.getNormalizedOcrUsage();
 
     new Setting(containerEl)
-      .setName("Gemini API キー（高精度OCR・おすすめ）")
-      .setDesc("Google AI Studioで無料発行可能。斜め撮影・影・ペン書き込み・脚注除外・ページ番号認識に強い高精度OCRを使います。")
+      .setName("Gemini API キー（OCRスキャン用）")
+      .setDesc("Google AI Studioで無料発行可能。斜め撮影・影・ペン書き込み・脚注除外・ページ番号認識に対応した高速OCRを使います。")
       .addText((text) => {
         text.inputEl.type = "password";
         text
@@ -242,28 +232,6 @@ class AtelierBooksSettingTab extends PluginSettingTab {
       usage.geminiCount,
       usage.geminiDailyLimit,
       "※1日あたりの上限は米国太平洋時間 0:00（日本時間 16〜17時頃）にリセットされます"
-    );
-
-    new Setting(containerEl)
-      .setName("Google Cloud Vision API キー（OCRフォールバック用）")
-      .setDesc("月1,000ページまで無料。Geminiキー未設定時、またはGemini無料枠上限時に自動でフォールバックします。")
-      .addText((text) => {
-        text.inputEl.type = "password";
-        text
-          .setPlaceholder("APIキーを入力")
-          .setValue(this.plugin.settings.googleVisionApiKey)
-          .onChange(async (value) => {
-            this.plugin.settings.googleVisionApiKey = value.trim();
-            await this.plugin.saveSettings();
-          });
-      });
-
-    renderUsageBar(
-      containerEl,
-      "今月の使用量（無料枠）",
-      usage.visionCount,
-      1000,
-      "※毎月1日にリセットされます（このプラグインから実行した回数を自動集計）"
     );
 
     new Setting(containerEl)

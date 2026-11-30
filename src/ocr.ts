@@ -541,7 +541,16 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
   };
   for (const c of clusters) sortClusterItems(c);
 
-  // 3. Merge disjoint fragments that belong to the same continuous curved column/line
+  // 3. Merge fragments that belong to the same curved/annotated column (e.g. split by a hand-drawn mark or pen underline)
+  const prelimSubstantial = clusters.filter((c) => c.items.length >= 8);
+  prelimSubstantial.sort((a, b) => (mode === "vertical" ? b.axisMean - a.axisMean : a.axisMean - b.axisMean));
+  const prelimPitches: number[] = [];
+  for (let i = 1; i < prelimSubstantial.length; i++) {
+    const d = Math.abs(prelimSubstantial[i].axisMean - prelimSubstantial[i - 1].axisMean);
+    if (d > bodySize * 0.9 && d < bodySize * 3.2) prelimPitches.push(d);
+  }
+  const estPitch = prelimPitches.length > 0 ? median(prelimPitches) : bodySize * 1.65;
+
   let merged = true;
   while (merged) {
     merged = false;
@@ -554,22 +563,22 @@ export function reconstructPageLayout(raw: OcrRawData, mode: WritingMode): OcrPa
         const bStart = alongOf(b.items[0]);
         const bEnd = alongOf(b.items[b.items.length - 1]);
 
-        let upper: Cluster | null = null;
-        let lower: Cluster | null = null;
-        if (aEnd <= bStart + bodySize * 0.65 && aStart < bStart) {
-          upper = a;
-          lower = b;
-        } else if (bEnd <= aStart + bodySize * 0.65 && bStart < aStart) {
-          upper = b;
-          lower = a;
-        }
-        if (!upper || !lower) continue;
+        const overlap = Math.min(aEnd, bEnd) - Math.max(aStart, bStart);
+        const minSpan = Math.max(bodySize, Math.min(aEnd - aStart, bEnd - bStart));
+        // Two real adjacent columns overlap across most of the page; split fragments have minimal overlap
+        if (overlap > Math.max(bodySize * 1.8, minSpan * 0.3)) continue;
 
+        const upper = aStart <= bStart ? a : b;
+        const lower = upper === a ? b : a;
         const gap = alongOf(lower.items[0]) - alongOf(upper.items[upper.items.length - 1]);
         const junctionCrossDiff = Math.abs(
           crossOf(lower.items[0]) - crossOf(upper.items[upper.items.length - 1])
         );
-        if (gap >= -bodySize * 0.65 && gap <= bodySize * 2.1 && junctionCrossDiff <= bodySize * 0.78) {
+        const meanCrossDiff = Math.abs(upper.axisMean - lower.axisMean);
+
+        const sameColumnSlot =
+          junctionCrossDiff <= bodySize * 0.85 || meanCrossDiff < estPitch * 0.65;
+        if (sameColumnSlot && gap <= bodySize * 2.5) {
           upper.items.push(...lower.items);
           sortClusterItems(upper);
           clusters.splice(upper === a ? j : i, 1);

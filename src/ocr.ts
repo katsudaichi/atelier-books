@@ -202,7 +202,7 @@ async function prepareImageBase64(
       el.src = url;
     });
 
-    const maxDim = enhanceForVision ? MAX_IMAGE_DIM : 1800;
+    const maxDim = enhanceForVision ? MAX_IMAGE_DIM : 1280;
     const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
     const width = Math.max(1, Math.round(img.naturalWidth * scale));
     const height = Math.max(1, Math.round(img.naturalHeight * scale));
@@ -260,7 +260,7 @@ async function prepareImageBase64(
       }
     }
 
-    const dataUrl = canvas.toDataURL("image/jpeg", enhanceForVision ? JPEG_QUALITY : 0.88);
+    const dataUrl = canvas.toDataURL("image/jpeg", enhanceForVision ? JPEG_QUALITY : 0.80);
     const base64 = dataUrl.split(",")[1] ?? "";
     return { base64, width, height };
   } finally {
@@ -938,13 +938,13 @@ export async function scanBookPageWithVision(
   return reconstructPageLayout(raw, detectedMode);
 }
 
-interface GeminiOcrResponseJson {
-  writingMode?: string;
-  pageNumber?: string;
-  lines?: Array<{ text?: string; indent?: number }>;
+interface GeminiCompactOcrJson {
+  m?: string; // "v" | "h"
+  p?: string; // page number
+  t?: string; // lines joined by "\n", leading full-width spaces "　" represent indentation
 }
 
-/** High-accuracy multimodal book-page OCR via Gemini 2.5 Flash (handles tilt, curves, shadows, pen marks, footnotes, and tiny nombres!) */
+/** High-accuracy, low-latency multimodal book-page OCR via Gemini Flash (thinkingLevel: minimal + compact JSON + 1280px color JPEG) */
 export async function scanBookPageWithGemini(
   file: File,
   apiKey: string
@@ -954,21 +954,15 @@ export async function scanBookPageWithGemini(
     throw new Error("Gemini APIキーが未設定です");
   }
 
-  // Keep full color so Gemini can visually distinguish blue/red pen marks & underlines from black printed ink
+  // 1280px color JPEG: 4x smaller upload & vision tokens while preserving color so Gemini ignores colored pen marks/underlines
   const { base64, width: imgW, height: imgH } = await prepareImageBase64(file, false);
 
-  const prompt = [
-    "You are a precision Japanese & multilingual book-page OCR transcriber.",
-    "Transcribe ONLY the printed body text of the book page in this photo, verbatim, with 100% fidelity.",
-    "Rules:",
-    "1. Detect whether the printed body text is vertical Japanese (writingMode: 'vertical') or horizontal (writingMode: 'horizontal').",
-    "2. Preserve exact printed line breaks: emit ONE item in `lines` per printed line in authentic reading order (right-to-left columns for vertical; top-to-bottom rows for horizontal).",
-    "3. Preserve indentation: set `indent` to 1 for a 1-character paragraph indent, 0 for unindented lines (including wrapped continuation lines), or 2-4 for deeper indents.",
-    "4. OMIT furigana/ruby readings, tiny inline footnote numbers like (1)(2)(3), running page headers, page numbers, and any handwritten pen/pencil marks, stars, circles, or underlines.",
-    "5. Keep inline foreign/Latin words (e.g. bricolage, bricoler) accurately in place. For vertical Japanese, use full-width Japanese parentheses （） and brackets 「」『』.",
-    "6. Extract the printed page number (nombre, e.g. '22', '23', '145') from the top/bottom margin into `pageNumber` (digits only; empty string '' if no page number is visible).",
-    "7. Do NOT summarize, correct, modernize, or invent any text. Transcribe strictly what is printed.",
-  ].join("\n");
+  const prompt =
+    "Transcribe ONLY the printed book body text verbatim. Return compact JSON {m:\"v\"|\"h\", p:\"pageNum\", t:\"text\"}. " +
+    "Rules: m='v' for vertical Japanese or 'h' for horizontal. " +
+    "In t, join each printed line in authentic reading order with '\\n' (preserving exact line breaks); prefix indented lines with full-width spaces '　' (1 per indent char; 0 for wrapped lines). " +
+    "Omit furigana/ruby, inline footnote numbers like (1)(2)(3), running headers, page numbers, and handwritten pen/pencil marks/stars/circles/underlines from t. " +
+    "Keep foreign words (e.g. bricolage) intact; use full-width （）「」『』 for vertical Japanese. Put margin page number digits in p ('' if none).";
 
   const candidateModels = [
     "gemini-3.6-flash",
@@ -989,25 +983,16 @@ export async function scanBookPageWithGemini(
     ],
     generationConfig: {
       temperature: 0,
+      thinkingConfig: { thinkingLevel: "minimal" },
       responseMimeType: "application/json",
       responseSchema: {
         type: "OBJECT",
         properties: {
-          writingMode: { type: "STRING", enum: ["vertical", "horizontal"] },
-          pageNumber: { type: "STRING" },
-          lines: {
-            type: "ARRAY",
-            items: {
-              type: "OBJECT",
-              properties: {
-                text: { type: "STRING" },
-                indent: { type: "INTEGER" },
-              },
-              required: ["text", "indent"],
-            },
-          },
+          m: { type: "STRING", enum: ["v", "h"] },
+          p: { type: "STRING" },
+          t: { type: "STRING" },
         },
-        required: ["writingMode", "pageNumber", "lines"],
+        required: ["m", "p", "t"],
       },
     },
   });
@@ -1050,24 +1035,26 @@ export async function scanBookPageWithGemini(
     throw new Error("Gemini APIからテキストを取得できませんでした");
   }
 
-  let parsed: GeminiOcrResponseJson;
+  let parsed: GeminiCompactOcrJson;
   try {
-    parsed = JSON.parse(rawText) as GeminiOcrResponseJson;
+    parsed = JSON.parse(rawText) as GeminiCompactOcrJson;
   } catch {
     const jsonMatch = rawText.match(/\{[\s\S]*\}/);
     if (!jsonMatch) throw new Error("Gemini APIの応答形式を解析できませんでした");
-    parsed = JSON.parse(jsonMatch[0]) as GeminiOcrResponseJson;
+    parsed = JSON.parse(jsonMatch[0]) as GeminiCompactOcrJson;
   }
 
-  const writingMode: WritingMode = parsed.writingMode === "horizontal" ? "horizontal" : "vertical";
-  const detectedPageNumber = normalizeKanjiPageNumber(parsed.pageNumber ?? "") ?? "";
+  const writingMode: WritingMode = parsed.m === "h" ? "horizontal" : "vertical";
+  const detectedPageNumber = normalizeKanjiPageNumber(parsed.p ?? "") ?? "";
 
   const lines: OcrLine[] = [];
   const flatGlyphs: OcrGlyph[] = [];
   let globalIdx = 0;
 
-  for (const rawLine of parsed.lines ?? []) {
-    const text = (rawLine.text ?? "").replace(/\r?\n/g, "").trim();
+  for (const rawLine of (parsed.t ?? "").split(/\r?\n/)) {
+    const leadingSpaces = rawLine.match(/^[　 ]+/)?.[0] ?? "";
+    const indentChars = Math.min(4, leadingSpaces.length);
+    const text = rawLine.trim();
     if (!text) continue;
     const lineIndex = lines.length;
     const lineGlyphs: OcrGlyph[] = [];
@@ -1080,12 +1067,11 @@ export async function scanBookPageWithGemini(
       lineGlyphs.push(glyph);
       flatGlyphs.push(glyph);
     }
-    const indentNum = Number.isFinite(rawLine.indent) ? Math.max(0, Math.min(4, Math.round(rawLine.indent!))) : 0;
     lines.push({
       lineIndex,
       glyphs: lineGlyphs,
       text,
-      indentChars: indentNum,
+      indentChars,
     });
   }
 

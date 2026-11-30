@@ -279,10 +279,19 @@ export class OcrScanModal extends Modal {
       cls: "ab-cam-header-title",
       text: this.options.bookTitle || "ページを読み取り中…",
     });
-    const box = el.createDiv({ cls: "ab-ocr-loading" });
-    const icon = box.createSpan({ cls: "ab-ocr-spinner" });
+
+    const stage = el.createDiv({ cls: "ab-ocr-loading-stage" });
+    if (this.photoUrl) {
+      stage.createEl("img", {
+        cls: "ab-ocr-loading-photo",
+        attr: { src: this.photoUrl, alt: "スキャン中の写真" },
+      });
+    }
+    const overlay = stage.createDiv({ cls: "ab-ocr-loading-overlay" });
+    const pill = overlay.createDiv({ cls: "ab-ocr-loading-pill" });
+    const icon = pill.createSpan({ cls: "ab-ocr-spinner" });
     setIcon(icon, "loader-2");
-    box.createDiv({ text: "ページを読み取り中…", cls: "ab-ocr-loading-text" });
+    pill.createSpan({ text: "ページを読み取り中…", cls: "ab-ocr-loading-text" });
   }
 
   private async runScan(file: File): Promise<void> {

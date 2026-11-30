@@ -941,10 +941,10 @@ export async function scanBookPageWithVision(
 interface GeminiCompactOcrJson {
   m?: string; // "v" | "h"
   p?: string; // page number
-  t?: string; // lines joined by "\n", leading full-width spaces "　" represent indentation
+  l?: string[]; // one string per printed line/column; leading full-width spaces "　" represent indentation
 }
 
-/** High-accuracy, low-latency multimodal book-page OCR via Gemini Flash (thinkingLevel: minimal + compact JSON + 1280px color JPEG) */
+/** High-accuracy, low-latency multimodal book-page OCR via Gemini Flash (thinkingLevel: minimal + compact string-array JSON + 1280px color JPEG) */
 export async function scanBookPageWithGemini(
   file: File,
   apiKey: string
@@ -958,10 +958,11 @@ export async function scanBookPageWithGemini(
   const { base64, width: imgW, height: imgH } = await prepareImageBase64(file, false);
 
   const prompt =
-    "Transcribe ONLY the printed book body text verbatim. Return compact JSON {m:\"v\"|\"h\", p:\"pageNum\", t:\"text\"}. " +
-    "Rules: m='v' for vertical Japanese or 'h' for horizontal. " +
-    "In t, join each printed line in authentic reading order with '\\n' (preserving exact line breaks); prefix indented lines with full-width spaces '　' (1 per indent char; 0 for wrapped lines). " +
-    "Omit furigana/ruby, inline footnote numbers like (1)(2)(3), running headers, page numbers, and handwritten pen/pencil marks/stars/circles/underlines from t. " +
+    "Transcribe ONLY the printed book body text verbatim. Return JSON {m:\"v\"|\"h\", p:\"pageNum\", l:[\"line1\", \"line2\", ...]}. " +
+    "CRITICAL: Each element of array `l` MUST be ONE exact printed physical line/column from the photo (do NOT merge wrapped lines into paragraphs!). " +
+    "Order `l` right-to-left for vertical Japanese (m='v') or top-to-bottom for horizontal (m='h'). " +
+    "Prefix indented lines with full-width space '　' (1 per indent char; none for unindented/wrapped lines). " +
+    "Omit furigana/ruby, inline footnote numbers like (1)(2)(3), running headers, page numbers, and handwritten pen/pencil marks/stars/circles/underlines from `l`. " +
     "Keep foreign words (e.g. bricolage) intact; use full-width （）「」『』 for vertical Japanese. Put margin page number digits in p ('' if none).";
 
   const candidateModels = [
@@ -990,9 +991,9 @@ export async function scanBookPageWithGemini(
         properties: {
           m: { type: "STRING", enum: ["v", "h"] },
           p: { type: "STRING" },
-          t: { type: "STRING" },
+          l: { type: "ARRAY", items: { type: "STRING" } },
         },
-        required: ["m", "p", "t"],
+        required: ["m", "p", "l"],
       },
     },
   });
@@ -1051,10 +1052,11 @@ export async function scanBookPageWithGemini(
   const flatGlyphs: OcrGlyph[] = [];
   let globalIdx = 0;
 
-  for (const rawLine of (parsed.t ?? "").split(/\r?\n/)) {
-    const leadingSpaces = rawLine.match(/^[　 ]+/)?.[0] ?? "";
+  for (const rawLine of parsed.l ?? []) {
+    const cleanRaw = (rawLine ?? "").replace(/\r?\n/g, "");
+    const leadingSpaces = cleanRaw.match(/^[　 ]+/)?.[0] ?? "";
     const indentChars = Math.min(4, leadingSpaces.length);
-    const text = rawLine.trim();
+    const text = cleanRaw.trim();
     if (!text) continue;
     const lineIndex = lines.length;
     const lineGlyphs: OcrGlyph[] = [];

@@ -31,6 +31,14 @@ export interface SavedGraphSettings {
   linkDistance?: number;
 }
 
+export interface OcrUsageStats {
+  geminiDate: string; // YYYY-MM-DD (America/Los_Angeles reset window)
+  geminiCount: number;
+  geminiDailyLimit: number;
+  visionMonth: string; // YYYY-MM
+  visionCount: number;
+}
+
 export interface AtelierBooksSettings {
   booksRootFolder: string;
   geminiApiKey: string;
@@ -39,6 +47,7 @@ export interface AtelierBooksSettings {
   memberName: string;
   memberColor: string;
   graphSettings?: SavedGraphSettings;
+  ocrUsage?: OcrUsageStats;
 }
 
 export const DEFAULT_SETTINGS: AtelierBooksSettings = {

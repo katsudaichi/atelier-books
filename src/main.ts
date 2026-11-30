@@ -19,7 +19,13 @@ export default class AtelierBooksPlugin extends Plugin {
 
     this.registerView(
       VIEW_TYPE_ATELIER_BOOKS,
-      (leaf: WorkspaceLeaf) => new AtelierBooksView(leaf, this.repo, () => this.settings)
+      (leaf: WorkspaceLeaf) =>
+        new AtelierBooksView(
+          leaf,
+          this.repo,
+          () => this.settings,
+          (engine) => void this.recordOcrUsage(engine)
+        )
     );
 
     this.registerView(
@@ -124,6 +130,49 @@ export default class AtelierBooksPlugin extends Plugin {
   async saveSettings(): Promise<void> {
     await this.saveData(this.settings);
   }
+
+  getNormalizedOcrUsage(): {
+    geminiDate: string;
+    geminiCount: number;
+    geminiDailyLimit: number;
+    visionMonth: string;
+    visionCount: number;
+  } {
+    // Gemini free-tier daily quota resets at midnight Pacific Time
+    let geminiDate: string;
+    try {
+      geminiDate = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "America/Los_Angeles",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date());
+    } catch {
+      geminiDate = new Date().toISOString().slice(0, 10);
+    }
+    const now = new Date();
+    const visionMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    const cur = this.settings.ocrUsage;
+    const geminiDailyLimit = cur?.geminiDailyLimit && cur.geminiDailyLimit > 0 ? cur.geminiDailyLimit : 250;
+    return {
+      geminiDate,
+      geminiCount: cur?.geminiDate === geminiDate ? cur.geminiCount : 0,
+      geminiDailyLimit,
+      visionMonth,
+      visionCount: cur?.visionMonth === visionMonth ? cur.visionCount : 0,
+    };
+  }
+
+  async recordOcrUsage(engine: "gemini" | "vision"): Promise<void> {
+    const usage = this.getNormalizedOcrUsage();
+    if (engine === "gemini") {
+      usage.geminiCount += 1;
+    } else {
+      usage.visionCount += 1;
+    }
+    this.settings.ocrUsage = usage;
+    await this.saveSettings();
+  }
 }
 
 class AtelierBooksSettingTab extends PluginSettingTab {
@@ -148,9 +197,34 @@ class AtelierBooksSettingTab extends PluginSettingTab {
           })
       );
 
+    const renderUsageBar = (
+      parent: HTMLElement,
+      label: string,
+      used: number,
+      limit: number,
+      note: string
+    ) => {
+      const pct = Math.min(100, Math.round((used / Math.max(1, limit)) * 100));
+      const box = parent.createDiv({ cls: "ab-usage-box" });
+      const head = box.createDiv({ cls: "ab-usage-head" });
+      head.createSpan({ text: label, cls: "ab-usage-label" });
+      head.createSpan({
+        text: `${used} / ${limit.toLocaleString()} 回（${pct}%）`,
+        cls: "ab-usage-stat",
+      });
+      const track = box.createDiv({ cls: "ab-usage-bar" });
+      const fill = track.createDiv({
+        cls: `ab-usage-bar-fill${pct >= 95 ? " is-full" : pct >= 80 ? " is-warn" : ""}`,
+      });
+      fill.style.width = `${pct}%`;
+      box.createDiv({ text: note, cls: "ab-usage-note" });
+    };
+
+    const usage = this.plugin.getNormalizedOcrUsage();
+
     new Setting(containerEl)
       .setName("Gemini API キー（高精度OCR・おすすめ）")
-      .setDesc("Google AI Studioで無料発行可能。斜め撮影・影・ペン書き込み・脚注除外・ページ番号認識に強い高精度OCR（Gemini 2.5 Flash）を使います。")
+      .setDesc("Google AI Studioで無料発行可能。斜め撮影・影・ペン書き込み・脚注除外・ページ番号認識に強い高精度OCRを使います。")
       .addText((text) => {
         text.inputEl.type = "password";
         text
@@ -161,6 +235,14 @@ class AtelierBooksSettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
           });
       });
+
+    renderUsageBar(
+      containerEl,
+      "本日の使用量（無料枠目安）",
+      usage.geminiCount,
+      usage.geminiDailyLimit,
+      "※1日あたりの上限は米国太平洋時間 0:00（日本時間 16〜17時頃）にリセットされます"
+    );
 
     new Setting(containerEl)
       .setName("Google Cloud Vision API キー（OCRフォールバック用）")
@@ -175,6 +257,14 @@ class AtelierBooksSettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
           });
       });
+
+    renderUsageBar(
+      containerEl,
+      "今月の使用量（無料枠）",
+      usage.visionCount,
+      1000,
+      "※毎月1日にリセットされます（このプラグインから実行した回数を自動集計）"
+    );
 
     new Setting(containerEl)
       .setName("複数箇所スキャン時の中略記号")

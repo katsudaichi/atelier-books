@@ -262,7 +262,8 @@ export class AtelierBooksView extends ItemView {
   constructor(
     leaf: WorkspaceLeaf,
     private repo: BooksRepository,
-    private getSettings: () => AtelierBooksSettings
+    private getSettings: () => AtelierBooksSettings,
+    private onOcrEngineUsed?: (engine: "gemini" | "vision") => void
   ) {
     super(leaf);
   }
@@ -379,6 +380,7 @@ export class AtelierBooksView extends ItemView {
       geminiApiKey: settings.geminiApiKey,
       visionApiKey: settings.googleVisionApiKey,
       ellipsis: settings.ocrEllipsis || " |...| ",
+      onEngineUsed: (engine) => this.onOcrEngineUsed?.(engine),
       onInsert: ({ text, pageNumber }) => {
         if (targetEditor) {
           const existing = targetEditor.getValue().trim();

@@ -57,6 +57,7 @@ export class OcrScanModal extends Modal {
       geminiApiKey: string;
       visionApiKey: string;
       ellipsis: string;
+      onEngineUsed?: (engine: "gemini" | "vision") => void;
       onInsert: (payload: { text: string; pageNumber: string }) => void;
     }
   ) {
@@ -101,10 +102,11 @@ export class OcrScanModal extends Modal {
 
   private async runScan(): Promise<void> {
     try {
-      const { result: scanned, fellBack } = await scanBookPage(this.options.file, {
+      const { result: scanned, engine, fellBack } = await scanBookPage(this.options.file, {
         geminiApiKey: this.options.geminiApiKey,
         visionApiKey: this.options.visionApiKey,
       });
+      this.options.onEngineUsed?.(engine);
       if (fellBack) {
         new Notice("Gemini制限のためCloud Visionで読み取りました");
       }

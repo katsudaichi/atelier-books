@@ -959,7 +959,7 @@ export async function scanBookPageWithGemini(
 
   const prompt =
     "Transcribe ONLY the printed book body text verbatim. Return JSON {m:\"v\"|\"h\", p:\"pageNum\", l:[\"line1\", \"line2\", ...]}. " +
-    "CRITICAL: Each element of array `l` MUST be ONE exact printed physical line/column from the photo (do NOT merge wrapped lines into paragraphs!). " +
+    "CRITICAL: Each element of array `l` MUST be ONE exact printed physical line/column from the photo (typically 25-55 chars; NEVER merge multiple printed lines into a single paragraph string!). " +
     "Order `l` right-to-left for vertical Japanese (m='v') or top-to-bottom for horizontal (m='h'). " +
     "Prefix indented lines with full-width space '　' (1 per indent char; none for unindented/wrapped lines). " +
     "Omit furigana/ruby, inline footnote numbers like (1)(2)(3), running headers, page numbers, and handwritten pen/pencil marks/stars/circles/underlines from `l`. " +

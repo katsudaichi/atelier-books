@@ -329,9 +329,16 @@ export class AtelierBooksView extends ItemView {
       return;
     }
     if (Platform.isMobile) {
+      this.isPickingFile = true;
       new OcrCameraModal(this.app, {
         bookTitle: this.activeBookForAttach?.meta.title,
-        onImageCaptured: (file) => this.launchOcrModal(file),
+        onImageCaptured: (file) => {
+          this.isPickingFile = false;
+          this.launchOcrModal(file);
+        },
+        onCancel: () => {
+          this.isPickingFile = false;
+        },
       }).open();
       return;
     }
@@ -2113,7 +2120,7 @@ export class AtelierBooksView extends ItemView {
         if (active && row.contains(active)) return;
         row.removeClass("is-focused");
 
-        if (this.isPickingFile || document.querySelector(".ab-ocr-modal")) return;
+        if (this.isPickingFile || document.querySelector(".ab-ocr-modal, .ab-cam-modal")) return;
 
         // If user closed keyboard without typing anything, discard empty draft without saving
         if (!savedRecord && !creatingPromise && !ed.getValue().trim()) {

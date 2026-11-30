@@ -3,6 +3,7 @@ import { App, Modal, Notice, setIcon } from "obsidian";
 export interface OcrCameraModalOptions {
   bookTitle?: string;
   onImageCaptured: (file: File) => void;
+  onCancel?: () => void;
 }
 
 export class OcrCameraModal extends Modal {
@@ -11,6 +12,7 @@ export class OcrCameraModal extends Modal {
   private fileInputEl: HTMLInputElement | null = null;
   private closed = false;
   private capturing = false;
+  private didCapture = false;
 
   constructor(app: App, private options: OcrCameraModalOptions) {
     super(app);
@@ -52,6 +54,7 @@ export class OcrCameraModal extends Modal {
       const file = fileInput.files?.[0];
       fileInput.value = "";
       if (!file) return;
+      this.didCapture = true;
       this.stopStream();
       this.close();
       this.options.onImageCaptured(file);
@@ -161,6 +164,7 @@ export class OcrCameraModal extends Modal {
       }
 
       const file = new File([blob], `ocr-capture-${Date.now()}.jpg`, { type: "image/jpeg" });
+      this.didCapture = true;
       this.stopStream();
       this.close();
       this.options.onImageCaptured(file);
@@ -192,5 +196,8 @@ export class OcrCameraModal extends Modal {
     this.closed = true;
     this.stopStream();
     this.contentEl.empty();
+    if (!this.didCapture) {
+      this.options.onCancel?.();
+    }
   }
 }

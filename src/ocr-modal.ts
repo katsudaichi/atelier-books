@@ -610,7 +610,11 @@ export class OcrScanModal extends Modal {
     for (const line of this.result.lines) {
       const lineEl = sheet.createDiv({ cls: "ab-ocr-line" });
       if (line.indentChars > 0) {
-        lineEl.style.paddingInlineStart = `${line.indentChars}em`;
+        if (this.writingMode === "vertical") {
+          lineEl.style.paddingTop = `${line.indentChars}em`;
+        } else {
+          lineEl.style.paddingLeft = `${line.indentChars}em`;
+        }
       }
       for (const g of line.glyphs) {
         const span = lineEl.createSpan({

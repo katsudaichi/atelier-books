@@ -106,9 +106,9 @@ export function parsePlainOcrText(rawText: string): OcrPageResult | null {
 
   for (let i = bodyStartIdx; i < allLines.length; i++) {
     const rawLine = allLines[i];
-    const leadingSpaces = rawLine.match(/^[　 \t]+/)?.[0] ?? "";
-    const indentChars = Math.min(4, leadingSpaces.length);
-    const text = rawLine.trim();
+    const indentPrefix = rawLine.match(/^[>＞　 \t]+/)?.[0] ?? "";
+    const indentChars = Math.min(4, indentPrefix.length);
+    const text = rawLine.slice(indentPrefix.length).trim();
     if (!text) continue;
 
     const lineIndex = lines.length;
@@ -142,7 +142,7 @@ const OCR_PROMPT =
   "Transcribe ONLY the printed book body text verbatim as plain text (no markdown, no explanation).\n" +
   "Line 1 format: v|PAGE or h|PAGE (v=vertical Japanese, h=horizontal, PAGE=margin page number digits or empty).\n" +
   "From line 2 onward, output ONE exact printed physical line/column per line in reading order (typically 25-55 chars; NEVER merge wrapped lines into paragraphs). " +
-  "IMPORTANT INDENTATION: Whenever a printed line is indented (such as a 1-character Japanese paragraph start or indented heading/quote), ALWAYS start that line with full-width space '　' (one '　' per indented character; NO leading space on normal unindented or wrapped lines). " +
+  "IMPORTANT INDENTATION: Whenever a printed line starts indented (e.g., a 1-character Japanese paragraph start, or an indented quote/heading), ALWAYS prefix that line with '>' (one '>' per indented character, e.g. '>原始的科学というより…'; NO '>' on unindented or wrapped lines). " +
   "Omit furigana/ruby, inline footnote numbers like (1)(2)(3), running headers, page numbers, and handwritten pen/pencil marks/stars/circles/underlines. " +
   "Keep foreign words (e.g. bricolage) intact; use full-width （）「」『』 for vertical Japanese.";
 

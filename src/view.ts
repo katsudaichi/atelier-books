@@ -250,6 +250,7 @@ export class AtelierBooksView extends ItemView {
   private shelfCols: number = Platform.isMobile ? 3 : 5;
   private shelfScrollTop = 0;
   private coverRatioCache = new Map<string, number>();
+  private hydratedCoverBooks = new Set<string>();
   private mobileToolbarEl: HTMLElement | null = null;
   private refreshTimer: number | null = null;
   private suppressRefreshUntil = 0;
@@ -1212,6 +1213,33 @@ export class AtelierBooksView extends ItemView {
       } else {
         coverBox.addClass("is-fallback");
         this.renderFallbackCover(coverBox, book);
+        this.hydrateMissingCoverFromIsbn(book, (hydratedSrc) => {
+          if (!coverBox.isConnected) return;
+          coverBox.empty();
+          coverBox.removeClass("is-fallback");
+          const img = coverBox.createEl("img", {
+            cls: "ab-cover-img",
+            attr: {
+              src: hydratedSrc,
+              alt: book.meta.title,
+              loading: "lazy",
+              decoding: "async",
+              draggable: "false",
+            },
+          });
+          img.addEventListener(
+            "load",
+            () => {
+              if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+                const r = Math.max(0.45, Math.min(1.5, img.naturalWidth / img.naturalHeight));
+                this.coverRatioCache.set(hydratedSrc, r);
+                cardRatios.set(card, r);
+                applyCardSize(card);
+              }
+            },
+            { once: true }
+          );
+        });
       }
 
       if (book.meta.pinned) {
@@ -1256,6 +1284,40 @@ export class AtelierBooksView extends ItemView {
         },
       });
     }
+  }
+
+  /**
+   * Auto-hydrate a missing local cover image from ISBN (e.g. when a book folder is shared via Relay Free Tier,
+   * which syncs .md/.canvas text files but skips binary images like cover.jpg).
+   * Saves directly to the book's local cover.jpg path without duplicating files or causing frontmatter sync loops.
+   */
+  private hydrateMissingCoverFromIsbn(book: BookRecord, onReady: (src: string) => void): void {
+    const normIsbn = normalizeIsbn(book.meta.isbn);
+    if (!isValidIsbn(normIsbn)) return;
+    if (this.hydratedCoverBooks.has(book.id)) return;
+    // Only hydrate when the book's local cover file is actually missing (or shared book with no cover)
+    const isMissingLocalCover = Boolean(book.meta.cover.trim()) || Boolean(book.meta.shared);
+    if (!isMissingLocalCover) return;
+
+    this.hydratedCoverBooks.add(book.id);
+    void (async () => {
+      try {
+        const res = await lookupBookByIsbn(normIsbn);
+        if (!res?.cover) return;
+        const localCover = await this.repo.downloadAndStoreCompressedCover(book, res.cover);
+        if (!localCover) return;
+        // Only write frontmatter if cover path actually changed (avoids unnecessary Relay sync writes!)
+        if (book.meta.cover.trim() !== localCover.trim()) {
+          book.meta.cover = localCover;
+          this.markSelfMutation();
+          await this.repo.updateBookMeta(book, { cover: localCover });
+        }
+        const resolved = this.repo.resolveCoverSrc(localCover, book.indexFile.path);
+        if (resolved) onReady(resolved);
+      } catch {
+        // ignore network errors silently
+      }
+    })();
   }
 
   private renderFallbackCover(parent: HTMLElement, book: BookRecord): void {
@@ -1405,6 +1467,9 @@ export class AtelierBooksView extends ItemView {
         thumb.addClass("is-fallback");
         thumb.style.width = "64px";
         this.renderFallbackCover(thumb, book);
+        this.hydrateMissingCoverFromIsbn(book, () => {
+          if (thumb.isConnected) renderThumbContent();
+        });
       }
     };
     renderThumbContent();

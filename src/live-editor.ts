@@ -67,7 +67,6 @@ class InlineImageWidget extends WidgetType {
     img.src = this.src;
     img.alt = this.alt;
     img.className = "ab-cm-img";
-    img.loading = "lazy";
     wrap.appendChild(img);
     return wrap;
   }
@@ -348,16 +347,41 @@ export function createLiveMarkdownEditor(options: {
     }
   });
 
-  const handleImageFiles = (files: FileList | null, view: EditorView): boolean => {
-    if (!onImageFile || !files || files.length === 0) return false;
-    const imageFile = Array.from(files).find((f) => f.type.startsWith("image/"));
+  const isImageLikeFile = (f: File): boolean => {
+    if (f.type && f.type.startsWith("image/")) return true;
+    return /\.(png|jpe?g|webp|gif|heic|heif|bmp|svg|avif)$/i.test(f.name || "");
+  };
+
+  const extractImageFile = (dt: DataTransfer | null | undefined): File | null => {
+    if (!dt) return null;
+    if (dt.files && dt.files.length > 0) {
+      const hit = Array.from(dt.files).find(isImageLikeFile);
+      if (hit) return hit;
+    }
+    if (dt.items && dt.items.length > 0) {
+      for (const item of Array.from(dt.items)) {
+        if (item.kind === "file") {
+          const f = item.getAsFile();
+          if (f && isImageLikeFile(f)) return f;
+        }
+      }
+    }
+    return null;
+  };
+
+  const handleImageTransfer = (dt: DataTransfer | null | undefined, view: EditorView): boolean => {
+    if (!onImageFile) return false;
+    const imageFile = extractImageFile(dt);
     if (!imageFile) return false;
     void onImageFile(imageFile).then((embedSyntax) => {
       if (!embedSyntax) return;
+      const doc = view.state.doc.toString();
       const pos = view.state.selection.main.head;
+      const needLeadNewline = pos > 0 && doc[pos - 1] !== "\n";
+      const insertStr = `${needLeadNewline ? "\n" : ""}${embedSyntax}\n`;
       view.dispatch({
-        changes: { from: pos, to: pos, insert: embedSyntax },
-        selection: { anchor: pos + embedSyntax.length },
+        changes: { from: pos, to: pos, insert: insertStr },
+        selection: { anchor: pos + insertStr.length },
       });
     });
     return true;
@@ -382,14 +406,23 @@ export function createLiveMarkdownEditor(options: {
       return false;
     },
     paste: (e, view) => {
-      if (handleImageFiles(e.clipboardData?.files ?? null, view)) {
+      if (handleImageTransfer(e.clipboardData, view)) {
+        e.preventDefault();
+        return true;
+      }
+      return false;
+    },
+    dragover: (e) => {
+      if (!onImageFile) return false;
+      const types = Array.from(e.dataTransfer?.types ?? []);
+      if (types.includes("Files")) {
         e.preventDefault();
         return true;
       }
       return false;
     },
     drop: (e, view) => {
-      if (handleImageFiles(e.dataTransfer?.files ?? null, view)) {
+      if (handleImageTransfer(e.dataTransfer, view)) {
         e.preventDefault();
         return true;
       }

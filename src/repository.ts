@@ -940,16 +940,76 @@ export class BooksRepository {
   }
 
   async saveAttachedImage(book: BookRecord, file: File): Promise<string> {
-    const ext = file.name.split(".").pop()?.toLowerCase() || "png";
+    const rawExt = file.name.includes(".")
+      ? file.name.split(".").pop()?.toLowerCase() || ""
+      : "";
+    const isGifOrSvg = rawExt === "gif" || rawExt === "svg" || file.type === "image/gif" || file.type === "image/svg+xml";
+
+    let outBlob: Blob = file;
+    let outExt = rawExt && /^[a-z0-9]{2,5}$/.test(rawExt) ? rawExt : "jpg";
+    if (outExt === "heic" || outExt === "heif" || !["png", "jpg", "jpeg", "webp", "gif", "svg"].includes(outExt)) {
+      outExt = "jpg";
+    }
+
+    // Normalize HEIC / large camera photos into lightweight universally-renderable JPEG (or PNG if small PNG)
+    if (!isGifOrSvg) {
+      const keepPng = (rawExt === "png" || file.type === "image/png") && file.size <= 800 * 1024;
+      if (!keepPng) {
+        const objUrl = URL.createObjectURL(file);
+        try {
+          const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const el = new Image();
+            el.onload = () => resolve(el);
+            el.onerror = () => reject(new Error("image decode failed"));
+            el.src = objUrl;
+          });
+          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+            const maxEdge = 1400;
+            const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth, img.naturalHeight));
+            const w = Math.max(1, Math.round(img.naturalWidth * scale));
+            const h = Math.max(1, Math.round(img.naturalHeight * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            if (ctx) {
+              ctx.fillStyle = "#ffffff";
+              ctx.fillRect(0, 0, w, h);
+              ctx.drawImage(img, 0, 0, w, h);
+              const jpegBlob = await new Promise<Blob | null>((resolve) =>
+                canvas.toBlob((b) => resolve(b), "image/jpeg", 0.85)
+              );
+              if (jpegBlob) {
+                outBlob = jpegBlob;
+                outExt = "jpg";
+              }
+            }
+          }
+        } catch {
+          // Fallback to original binary if browser cannot decode into canvas
+        } finally {
+          URL.revokeObjectURL(objUrl);
+        }
+      } else {
+        outExt = "png";
+      }
+    }
+
     const stamp = formatTimestamp(new Date());
     const imgDir = normalizePath(`${book.folder.path}/images`);
     const existingDir = this.app.vault.getAbstractFileByPath(imgDir);
     if (!(existingDir instanceof TFolder)) {
       await this.app.vault.createFolder(imgDir);
     }
-    const imgName = `img-${stamp}.${ext}`;
-    const imgPath = normalizePath(`${imgDir}/${imgName}`);
-    const buffer = await file.arrayBuffer();
+
+    let imgPath = normalizePath(`${imgDir}/img-${stamp}.${outExt}`);
+    let suffix = 1;
+    while (this.app.vault.getAbstractFileByPath(imgPath)) {
+      imgPath = normalizePath(`${imgDir}/img-${stamp}-${suffix}.${outExt}`);
+      suffix += 1;
+    }
+
+    const buffer = await outBlob.arrayBuffer();
     await this.app.vault.createBinary(imgPath, buffer);
     return `![[${imgPath}]]`;
   }

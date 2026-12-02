@@ -245,12 +245,14 @@ export class AtelierBooksView extends ItemView {
   private activeEditors: LiveEditorHandle[] = [];
   private focusedEditor: LiveEditorHandle | null = null;
   private lastFocusedEditor: LiveEditorHandle | null = null;
+  private lastFocusedExcerptId: string | null = null;
   private lastFocusedPageSetter: ((page: string) => void) | null = null;
   private activeBookForAttach: BookRecord | null = null;
   private isPickingFile = false;
   private ocrTargetMode: "editor" | "new-card" = "new-card";
   private pendingFocusExcerptId: string | null = null;
   private ocrFileInputEl: HTMLInputElement | null = null;
+  private attachFileInputEl: HTMLInputElement | null = null;
   private activeIsbnScanner: InlineIsbnScannerHandle | null = null;
   private shelfResizeObserver: ResizeObserver | null = null;
   private shelfCols: number = Platform.isMobile ? 3 : 5;
@@ -320,6 +322,8 @@ export class AtelierBooksView extends ItemView {
     this.mobileToolbarEl = null;
     this.ocrFileInputEl?.remove();
     this.ocrFileInputEl = null;
+    this.attachFileInputEl?.remove();
+    this.attachFileInputEl = null;
     if (this.refreshTimer !== null) {
       window.clearTimeout(this.refreshTimer);
       this.refreshTimer = null;
@@ -464,6 +468,7 @@ export class AtelierBooksView extends ItemView {
   }
 
   private scheduleRefresh(): void {
+    if (this.isPickingFile) return;
     if (Date.now() < this.suppressRefreshUntil) return;
     const active = document.activeElement as HTMLElement | null;
     if (
@@ -544,29 +549,115 @@ export class AtelierBooksView extends ItemView {
 
     const pill = wrap.createDiv({ cls: "ab-mobile-toolbar-pill" });
 
-    // Hidden file input for photo/image insertion on mobile
+    // Offscreen file input attached directly to document.body (never inside a hiding toolbar!)
     const fileInput = document.createElement("input");
     fileInput.type = "file";
     fileInput.accept = "image/*";
-    fileInput.setCssStyles({ display: "none" });
-    fileInput.addEventListener("change", async () => {
+    fileInput.className = "ab-offscreen-file-input";
+
+    let pendingAttachTarget: {
+      editor: LiveEditorHandle | null;
+      bookId: string | null;
+      excerptId: string | null;
+    } | null = null;
+    let pickerCancelTimer: number | null = null;
+
+    const clearPickerGuard = () => {
+      if (pickerCancelTimer !== null) {
+        window.clearTimeout(pickerCancelTimer);
+        pickerCancelTimer = null;
+      }
       this.isPickingFile = false;
+    };
+
+    fileInput.addEventListener("cancel", () => {
+      clearPickerGuard();
+    });
+
+    this.registerDomEvent(window, "focus", () => {
+      if (!this.isPickingFile) return;
+      if (pickerCancelTimer !== null) window.clearTimeout(pickerCancelTimer);
+      pickerCancelTimer = window.setTimeout(() => {
+        pickerCancelTimer = null;
+        if (this.isPickingFile && (!fileInput.files || fileInput.files.length === 0)) {
+          this.isPickingFile = false;
+        }
+      }, 900);
+    });
+
+    fileInput.addEventListener("change", () => {
+      clearPickerGuard();
       const f = fileInput.files?.[0];
       fileInput.value = "";
-      const targetEditor = this.focusedEditor ?? this.lastFocusedEditor;
-      if (!f || !this.activeBookForAttach || !targetEditor) return;
-      try {
-        this.markSelfMutation();
-        const embed = await this.repo.saveAttachedImage(this.activeBookForAttach, f);
-        targetEditor.insertText(`\n${embed}\n`);
-        this.focusedEditor = targetEditor;
-        this.lastFocusedEditor = targetEditor;
-      } catch (err) {
-        console.error(err);
-        new Notice("画像の挿入に失敗しました");
-      }
+      if (!f) return;
+
+      const snap = pendingAttachTarget;
+      pendingAttachTarget = null;
+
+      void (async () => {
+        const book =
+          this.activeBookForAttach ??
+          (snap?.bookId ? this.repo.listBooks().find((b) => b.id === snap.bookId) ?? null : null);
+        if (!book) return;
+
+        try {
+          this.markSelfMutation();
+          const embed = await this.repo.saveAttachedImage(book, f);
+
+          const liveEd =
+            (snap?.editor && snap.editor.view.dom.isConnected ? snap.editor : null) ??
+            (this.focusedEditor && this.focusedEditor.view.dom.isConnected ? this.focusedEditor : null) ??
+            (this.lastFocusedEditor && this.lastFocusedEditor.view.dom.isConnected ? this.lastFocusedEditor : null);
+
+          if (liveEd) {
+            const doc = liveEd.getValue();
+            const needLeadNewline = doc.length > 0 && !doc.endsWith("\n");
+            liveEd.insertText(`${needLeadNewline ? "\n" : ""}${embed}\n`);
+            this.focusedEditor = liveEd;
+            this.lastFocusedEditor = liveEd;
+            return;
+          }
+
+          // Fallback if editor DOM was recreated while iOS camera/photo picker was open
+          const excerpts = await this.repo.listExcerpts(book);
+          const targetRec = snap?.excerptId && snap.excerptId !== "__draft__"
+            ? excerpts.find((ex) => ex.id === snap.excerptId) ?? null
+            : null;
+
+          if (targetRec) {
+            const prev = targetRec.text.trimEnd();
+            const nextText = prev ? `${prev}\n${embed}\n` : `${embed}\n`;
+            this.markSelfMutation();
+            await this.repo.updateExcerptBody(targetRec, nextText);
+            this.pendingFocusExcerptId = targetRec.id;
+            await this.render();
+          } else {
+            const curSettings = this.getSettings();
+            const sharedBy = this.repo.isBookRelayShared(book.folder.path)
+              ? curSettings.memberName.trim()
+              : "";
+            this.markSelfMutation();
+            const created = await this.repo.createExcerpt(book, {
+              entryType: "excerpt",
+              text: embed,
+              page: "",
+              chapter: "",
+              tags: [],
+              dogEared: false,
+              by: sharedBy || undefined,
+              byColor: sharedBy ? curSettings.memberColor : undefined,
+            });
+            this.pendingFocusExcerptId = created.id;
+            await this.render();
+          }
+        } catch (err) {
+          console.error(err);
+          new Notice("画像の挿入に失敗しました");
+        }
+      })();
     });
-    wrap.appendChild(fileInput);
+    document.body.appendChild(fileInput);
+    this.attachFileInputEl = fileInput;
 
     const getEd = (): LiveEditorHandle | null => this.focusedEditor ?? this.lastFocusedEditor;
 
@@ -604,6 +695,11 @@ export class AtelierBooksView extends ItemView {
     addTool("file-text", "埋め込み", () => getEd()?.wrapSelection("![[", "]]"));
     addTool("tag", "タグ", () => getEd()?.insertText("#"));
     addTool("paperclip", "画像を挿入", () => {
+      pendingAttachTarget = {
+        editor: this.focusedEditor ?? this.lastFocusedEditor,
+        bookId: this.activeBookForAttach?.id ?? this.selectedBookPath,
+        excerptId: this.lastFocusedExcerptId,
+      };
       this.isPickingFile = true;
       fileInput.click();
     });
@@ -716,7 +812,7 @@ export class AtelierBooksView extends ItemView {
             this.contentEl.contains(active) &&
             (active.closest(".cm-editor") || active.tagName === "INPUT" || active.tagName === "TEXTAREA")
         );
-        if (!stillEditing) {
+        if (!stillEditing && !this.isPickingFile) {
           wrap.setCssStyles({ display: "none" });
           this.contentEl.setCssStyles({ paddingBottom: "" });
           this.focusedEditor = null;
@@ -2175,6 +2271,9 @@ export class AtelierBooksView extends ItemView {
               savedRecord = rec;
               row.dataset.id = rec.id;
               row.removeClass("is-draft-empty");
+              if (this.lastFocusedEditor === ed) {
+                this.lastFocusedExcerptId = rec.id;
+              }
               excerpts.unshift(rec);
               return rec;
             })
@@ -2230,6 +2329,7 @@ export class AtelierBooksView extends ItemView {
       row.addClass("is-focused");
       this.focusedEditor = ed;
       this.lastFocusedEditor = ed;
+      this.lastFocusedExcerptId = savedRecord?.id ?? "__draft__";
       this.lastFocusedPageSetter = (p: string) => {
         if (!pageInput.value.trim() && p) {
           pageInput.value = p;
@@ -2497,11 +2597,15 @@ export class AtelierBooksView extends ItemView {
       const editorHost = row.createDiv({ cls: "ab-cm-host" });
       let saveTimer: number | null = null;
       let blurTimer: number | null = null;
+      let lastSavedBody = item.text;
       const saveBody = async (val: string) => {
         if (saveTimer !== null) {
           window.clearTimeout(saveTimer);
           saveTimer = null;
         }
+        if (val === lastSavedBody) return;
+        lastSavedBody = val;
+        item.text = val;
         this.markSelfMutation();
         await this.repo.updateExcerptBody(item, val);
         row.dataset.id = item.id;
@@ -2528,6 +2632,7 @@ export class AtelierBooksView extends ItemView {
         row.addClass("is-focused");
         this.focusedEditor = ed;
         this.lastFocusedEditor = ed;
+        this.lastFocusedExcerptId = item.id;
         this.lastFocusedPageSetter = (p: string) => {
           if (!pageInput.value.trim() && p) {
             pageInput.value = p;
@@ -2553,6 +2658,7 @@ export class AtelierBooksView extends ItemView {
         row.addClass("is-focused");
         this.focusedEditor = ed;
         this.lastFocusedEditor = ed;
+        this.lastFocusedExcerptId = item.id;
         window.requestAnimationFrame(() => {
           const endPos = ed.view.state.doc.length;
           ed.view.dispatch({ selection: { anchor: endPos } });

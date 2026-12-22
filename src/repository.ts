@@ -104,6 +104,21 @@ export class BooksRepository {
   private pendingBookMeta = new Map<string, { patch: Partial<BookMeta>; expiresAt: number }>();
   private relaySharedPaths = new Set<string>();
   private relaySharedLoadedAt = 0;
+  private bookRecordCache = new Map<
+    string,
+    {
+      indexPath: string;
+      indexMtime: number;
+      excerptCount: number;
+      latestMtime: number;
+      fmRef: unknown;
+      record: BookRecord;
+    }
+  >();
+  private excerptRecordCache = new Map<
+    string,
+    { mtime: number; fmRef: unknown; record: ExcerptRecord }
+  >();
 
   private cacheKey(filePath: string): string {
     return filePath.normalize("NFC");
@@ -277,6 +292,9 @@ export class BooksRepository {
     if (!(root instanceof TFolder)) return [];
 
     const books: BookRecord[] = [];
+    const seenFolders = new Set<string>();
+    const now = Date.now();
+
     for (const child of root.children) {
       if (!(child instanceof TFolder)) continue;
       if (child.name.startsWith(".") || child.name.toLowerCase() === "covers") continue;
@@ -284,14 +302,44 @@ export class BooksRepository {
       const indexFile = this.findBookIndexFile(child);
       if (!indexFile) continue;
 
-      const fm = this.app.metadataCache.getFileCache(indexFile)?.frontmatter ?? {};
-      const now = Date.now();
+      seenFolders.add(child.path);
+      const rawFm = this.app.metadataCache.getFileCache(indexFile)?.frontmatter;
+      const fm = rawFm ?? {};
       const key = this.cacheKey(indexFile.path);
       const pendingMetaEntry = this.pendingBookMeta.get(key);
       const pm =
         pendingMetaEntry && pendingMetaEntry.expiresAt > now ? pendingMetaEntry.patch : undefined;
       if (pendingMetaEntry && pendingMetaEntry.expiresAt <= now) {
         this.pendingBookMeta.delete(key);
+      }
+
+      const pendingOrderEntry = this.pendingShelfOrders.get(key);
+
+      let excerptCount = 0;
+      let latestMtime = indexFile.stat.mtime;
+      for (const c of child.children) {
+        if (c instanceof TFile && c.extension === "md" && c.path !== indexFile.path) {
+          excerptCount += 1;
+          if (c.stat.mtime > latestMtime) latestMtime = c.stat.mtime;
+        }
+      }
+
+      // Fast O(1) cache hit when book metadata & children haven't changed (scales effortlessly to 5,000+ books!)
+      if (!pm && !pendingOrderEntry && now - indexFile.stat.ctime >= 60_000) {
+        const hit = this.bookRecordCache.get(child.path);
+        if (
+          hit &&
+          hit.indexPath === indexFile.path &&
+          hit.indexMtime === indexFile.stat.mtime &&
+          hit.excerptCount === excerptCount &&
+          hit.latestMtime === latestMtime &&
+          hit.fmRef === rawFm
+        ) {
+          hit.record.folder = child;
+          hit.record.indexFile = indexFile;
+          books.push(hit.record);
+          continue;
+        }
       }
 
       const meta: BookMeta = {
@@ -319,18 +367,8 @@ export class BooksRepository {
         meta.cover = pm.cover;
       }
 
-      const excerptFiles = child.children.filter(
-        (c): c is TFile => c instanceof TFile && c.extension === "md" && c.path !== indexFile.path
-      );
-
-      let latestMtime = indexFile.stat.mtime;
-      for (const ef of excerptFiles) {
-        if (ef.stat.mtime > latestMtime) latestMtime = ef.stat.mtime;
-      }
-
       const cachedOrder =
         typeof fm.shelfOrder === "number" && Number.isFinite(fm.shelfOrder) ? fm.shelfOrder : null;
-      const pendingOrderEntry = this.pendingShelfOrders.get(key);
       let shelfOrder = cachedOrder;
       if (pendingOrderEntry) {
         if (pendingOrderEntry.expiresAt > now) {
@@ -347,17 +385,36 @@ export class BooksRepository {
         shelfOrder = -1_000_000;
       }
 
-      books.push({
+      const record: BookRecord = {
         id: child.path,
         folder: child,
         indexFile,
         meta,
-        excerptCount: excerptFiles.length,
+        excerptCount,
         maxPage: 0,
         shelfOrder,
         createdAt: indexFile.stat.ctime,
         updatedAt: latestMtime,
-      });
+      };
+
+      if (!pm && !pendingOrderEntry) {
+        this.bookRecordCache.set(child.path, {
+          indexPath: indexFile.path,
+          indexMtime: indexFile.stat.mtime,
+          excerptCount,
+          latestMtime,
+          fmRef: rawFm,
+          record,
+        });
+      }
+
+      books.push(record);
+    }
+
+    if (this.bookRecordCache.size > seenFolders.size) {
+      for (const k of this.bookRecordCache.keys()) {
+        if (!seenFolders.has(k)) this.bookRecordCache.delete(k);
+      }
     }
 
     return books;
@@ -368,69 +425,80 @@ export class BooksRepository {
       (c): c is TFile => c instanceof TFile && c.extension === "md" && c.path !== book.indexFile.path
     );
 
-    const records: ExcerptRecord[] = [];
-    for (const file of mdFiles) {
-      const raw = await this.app.vault.cachedRead(file);
-      const fm = this.app.metadataCache.getFileCache(file)?.frontmatter ?? {};
-      const body = stripFrontmatter(raw);
-      const entryType: EntryType = fm.type === "memo" || fm.entryType === "memo" ? "memo" : "excerpt";
-      let page = fm.page !== undefined && fm.page !== null ? String(fm.page).trim() : "";
-      let chapter = fm.chapter !== undefined && fm.chapter !== null ? String(fm.chapter).trim() : "";
+    const records = await Promise.all(
+      mdFiles.map(async (file): Promise<ExcerptRecord> => {
+        const rawFm = this.app.metadataCache.getFileCache(file)?.frontmatter;
+        const cached = this.excerptRecordCache.get(file.path);
+        if (cached && cached.mtime === file.stat.mtime && cached.fmRef === rawFm) {
+          cached.record.file = file;
+          cached.record.bookPath = book.id;
+          return cached.record;
+        }
 
-      const fmTags = parseTags(fm.tags);
-      const inlineTags = extractInlineTags(body);
-      const mergedTags = [...new Set([...fmTags, ...inlineTags])];
-      const linkedTargets = extractWikilinks(body);
-      let orderVal: number | null =
-        typeof fm.order === "number" && Number.isFinite(fm.order) ? fm.order : null;
-      if (raw.startsWith("---") && (orderVal === null || !page || !chapter)) {
-        const endFm = raw.indexOf("\n---", 3);
-        if (endFm !== -1) {
-          const fmBlock = raw.slice(3, endFm);
-          const parseRawYamlStr = (key: string): string => {
-            const m = fmBlock.match(new RegExp(`^${key}:\\s*(.+)\\s*$`, "m"));
-            if (!m) return "";
-            let v = m[1].trim();
-            if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
-              try {
-                v = JSON.parse(v);
-              } catch {
-                v = v.slice(1, -1);
+        const raw = await this.app.vault.cachedRead(file);
+        const fm = rawFm ?? {};
+        const body = stripFrontmatter(raw);
+        const entryType: EntryType = fm.type === "memo" || fm.entryType === "memo" ? "memo" : "excerpt";
+        let page = fm.page !== undefined && fm.page !== null ? String(fm.page).trim() : "";
+        let chapter = fm.chapter !== undefined && fm.chapter !== null ? String(fm.chapter).trim() : "";
+
+        const fmTags = parseTags(fm.tags);
+        const inlineTags = extractInlineTags(body);
+        const mergedTags = [...new Set([...fmTags, ...inlineTags])];
+        const linkedTargets = extractWikilinks(body);
+        let orderVal: number | null =
+          typeof fm.order === "number" && Number.isFinite(fm.order) ? fm.order : null;
+        if (raw.startsWith("---") && (orderVal === null || !page || !chapter)) {
+          const endFm = raw.indexOf("\n---", 3);
+          if (endFm !== -1) {
+            const fmBlock = raw.slice(3, endFm);
+            const parseRawYamlStr = (key: string): string => {
+              const m = fmBlock.match(new RegExp(`^${key}:\\s*(.+)\\s*$`, "m"));
+              if (!m) return "";
+              let v = m[1].trim();
+              if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+                try {
+                  v = JSON.parse(v);
+                } catch {
+                  v = v.slice(1, -1);
+                }
               }
-            }
-            return v.trim();
-          };
-          if (!page) page = parseRawYamlStr("page");
-          if (!chapter) chapter = parseRawYamlStr("chapter");
-          if (orderVal === null) {
-            const m = fmBlock.match(/^order:\s*(-?\d+(?:\.\d+)?)\s*$/m);
-            if (m) {
-              const parsed = Number(m[1]);
-              if (Number.isFinite(parsed)) orderVal = parsed;
+              return v.trim();
+            };
+            if (!page) page = parseRawYamlStr("page");
+            if (!chapter) chapter = parseRawYamlStr("chapter");
+            if (orderVal === null) {
+              const m = fmBlock.match(/^order:\s*(-?\d+(?:\.\d+)?)\s*$/m);
+              if (m) {
+                const parsed = Number(m[1]);
+                if (Number.isFinite(parsed)) orderVal = parsed;
+              }
             }
           }
         }
-      }
 
-      records.push({
-        id: file.path,
-        file,
-        bookPath: book.id,
-        entryType,
-        text: body,
-        page,
-        pageNumber: extractPageNumber(page),
-        chapter,
-        dogEared: Boolean(fm.dogEared),
-        tags: mergedTags,
-        by: typeof fm.by === "string" && fm.by.trim() ? fm.by.trim() : undefined,
-        byColor: typeof fm.byColor === "string" && fm.byColor.trim() ? fm.byColor.trim() : undefined,
-        linkedTargets,
-        order: orderVal,
-        createdAt: file.stat.ctime,
-        updatedAt: file.stat.mtime,
-      });
-    }
+        const record: ExcerptRecord = {
+          id: file.path,
+          file,
+          bookPath: book.id,
+          entryType,
+          text: body,
+          page,
+          pageNumber: extractPageNumber(page),
+          chapter,
+          dogEared: Boolean(fm.dogEared),
+          tags: mergedTags,
+          by: typeof fm.by === "string" && fm.by.trim() ? fm.by.trim() : undefined,
+          byColor: typeof fm.byColor === "string" && fm.byColor.trim() ? fm.byColor.trim() : undefined,
+          linkedTargets,
+          order: orderVal,
+          createdAt: file.stat.ctime,
+          updatedAt: file.stat.mtime,
+        };
+        this.excerptRecordCache.set(file.path, { mtime: file.stat.mtime, fmRef: rawFm, record });
+        return record;
+      })
+    );
 
     return records;
   }

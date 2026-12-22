@@ -493,32 +493,49 @@ export function registerCanvasIntegration(plugin: Plugin, repo: BooksRepository)
     }
   };
 
-  plugin.registerEvent(
-    plugin.app.workspace.on("active-leaf-change", () => {
-      window.setTimeout(enhanceAllCanvasViews, 150);
-    })
-  );
-  plugin.registerEvent(
-    plugin.app.workspace.on("layout-change", () => {
-      window.setTimeout(enhanceAllCanvasViews, 200);
-    })
-  );
-  plugin.registerEvent(
-    plugin.app.metadataCache.on("changed", () => {
-      enhanceAllCanvasViews();
-    })
-  );
+  let canvasMetaTimer: number | null = null;
 
-  // Periodic lightweight sync while a Canvas tab is open so newly added/scrolled nodes get styled immediately
-  const intervalId = window.setInterval(() => {
-    const active = plugin.app.workspace.getMostRecentLeaf()?.view as CanvasViewLike | undefined;
-    if (active?.getViewType?.() === "canvas") {
-      decorateCanvasExcerptNodes(plugin, repo, active);
+  plugin.app.workspace.onLayoutReady(() => {
+    plugin.registerEvent(
+      plugin.app.workspace.on("active-leaf-change", () => {
+        if (plugin.app.workspace.getLeavesOfType("canvas").length === 0) return;
+        window.setTimeout(enhanceAllCanvasViews, 150);
+      })
+    );
+    plugin.registerEvent(
+      plugin.app.workspace.on("layout-change", () => {
+        if (plugin.app.workspace.getLeavesOfType("canvas").length === 0) return;
+        window.setTimeout(enhanceAllCanvasViews, 200);
+      })
+    );
+    plugin.registerEvent(
+      plugin.app.metadataCache.on("changed", (file) => {
+        if (plugin.app.workspace.getLeavesOfType("canvas").length === 0) return;
+        if (!file.path.startsWith(`${repo.getRootPath()}/`)) return;
+        if (canvasMetaTimer !== null) window.clearTimeout(canvasMetaTimer);
+        canvasMetaTimer = window.setTimeout(() => {
+          canvasMetaTimer = null;
+          enhanceAllCanvasViews();
+        }, 200);
+      })
+    );
+
+    // Periodic lightweight sync while a Canvas tab is open so newly added/scrolled nodes get styled immediately
+    const intervalId = window.setInterval(() => {
+      const active = plugin.app.workspace.getMostRecentLeaf()?.view as CanvasViewLike | undefined;
+      if (active?.getViewType?.() === "canvas") {
+        decorateCanvasExcerptNodes(plugin, repo, active);
+      }
+    }, 600);
+    plugin.register(() => {
+      window.clearInterval(intervalId);
+      if (canvasMetaTimer !== null) window.clearTimeout(canvasMetaTimer);
+    });
+
+    if (plugin.app.workspace.getLeavesOfType("canvas").length > 0) {
+      window.setTimeout(enhanceAllCanvasViews, 250);
     }
-  }, 600);
-  plugin.register(() => window.clearInterval(intervalId));
-
-  window.setTimeout(enhanceAllCanvasViews, 400);
+  });
 
   // 4. Mobile keyboard-dismiss button for ALL plugin modals (Canvas picker, OCR, etc.)
   if (Platform.isMobile) {

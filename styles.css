@@ -3293,3 +3293,7 @@ body:not(.is-mobile) .modal.ab-cam-modal .modal-close-button {
   opacity: 0 !important;
   pointer-events: none !important;
 }
+
+.ab-tour-media.is-loading {
+  opacity: 0.72;
+}

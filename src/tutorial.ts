@@ -1,7 +1,6 @@
-import { Platform } from "obsidian";
+import { Platform, requestUrl } from "obsidian";
 import {
-  TUTORIAL_VIDEO_MOBILE,
-  TUTORIAL_VIDEO_PC,
+  getTutorialVideoRemoteUrl,
   type TutorialMediaId,
 } from "./tutorial-media";
 
@@ -132,22 +131,39 @@ export interface TutorialOptions {
 }
 
 const blobUrlCache = new Map<string, string>();
+const inflightVideoFetches = new Map<string, Promise<string | null>>();
 
-function getVideoBlobUrl(mediaId: TutorialMediaId, mobile: boolean): string {
+async function loadVideoBlobUrl(mediaId: TutorialMediaId, mobile: boolean): Promise<string | null> {
   const key = `${mobile ? "m" : "p"}:${mediaId}`;
   const cached = blobUrlCache.get(key);
   if (cached) return cached;
 
-  const b64 = mobile ? TUTORIAL_VIDEO_MOBILE[mediaId] : TUTORIAL_VIDEO_PC[mediaId];
-  const bin = window.atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) {
-    bytes[i] = bin.charCodeAt(i);
-  }
-  const blob = new Blob([bytes], { type: "video/mp4" });
-  const url = URL.createObjectURL(blob);
-  blobUrlCache.set(key, url);
-  return url;
+  const existing = inflightVideoFetches.get(key);
+  if (existing) return existing;
+
+  const promise = (async (): Promise<string | null> => {
+    try {
+      const res = await requestUrl({
+        url: getTutorialVideoRemoteUrl(mediaId, mobile),
+        method: "GET",
+        throw: false,
+      });
+      if (res.status < 200 || res.status >= 300 || res.arrayBuffer.byteLength < 1024) {
+        return null;
+      }
+      const blob = new Blob([res.arrayBuffer], { type: "video/mp4" });
+      const url = URL.createObjectURL(blob);
+      blobUrlCache.set(key, url);
+      return url;
+    } catch {
+      return null;
+    } finally {
+      inflightVideoFetches.delete(key);
+    }
+  })();
+
+  inflightVideoFetches.set(key, promise);
+  return promise;
 }
 
 function isMobileDevice(): boolean {
@@ -277,26 +293,54 @@ export class InteractiveTutorial {
     const mediaWrap = this.cardEl.createDiv({
       cls: `ab-tour-media ${mobile ? "is-mobile" : "is-pc"}`,
     });
-    const video = mediaWrap.createEl("video", {
-      cls: "ab-tour-video",
-      attr: {
-        autoplay: "",
-        loop: "",
-        muted: "",
-        playsinline: "",
-        "webkit-playsinline": "",
-        disablePictureInPicture: "",
-      },
-    });
-    video.muted = true;
-    video.loop = true;
-    video.autoplay = true;
-    video.playsInline = true;
-    video.src = getVideoBlobUrl(step.media, mobile);
-    video.addEventListener("loadeddata", () => this.positionCurrentStep(), { once: true });
-    void video.play().catch(() => {
-      // Autoplay fallback handled by browser
-    });
+    const renderToken = this.index;
+    const cachedUrl = blobUrlCache.get(`${mobile ? "m" : "p"}:${step.media}`);
+
+    const attachVideo = (blobUrl: string) => {
+      if (this.closed || this.index !== renderToken || !mediaWrap.isConnected) return;
+      mediaWrap.empty();
+      const video = mediaWrap.createEl("video", {
+        cls: "ab-tour-video",
+        attr: {
+          autoplay: "",
+          loop: "",
+          muted: "",
+          playsinline: "",
+          "webkit-playsinline": "",
+          disablePictureInPicture: "",
+        },
+      });
+      video.muted = true;
+      video.loop = true;
+      video.autoplay = true;
+      video.playsInline = true;
+      video.src = blobUrl;
+      video.addEventListener("loadeddata", () => this.positionCurrentStep(), { once: true });
+      void video.play().catch(() => {
+        // Autoplay fallback handled by browser
+      });
+    };
+
+    if (cachedUrl) {
+      attachVideo(cachedUrl);
+    } else {
+      mediaWrap.addClass("is-loading");
+      void loadVideoBlobUrl(step.media, mobile).then((blobUrl) => {
+        if (this.closed || this.index !== renderToken || !mediaWrap.isConnected) return;
+        mediaWrap.removeClass("is-loading");
+        if (blobUrl) {
+          attachVideo(blobUrl);
+        } else {
+          mediaWrap.setCssStyles({ display: "none" });
+          this.positionCurrentStep();
+        }
+      });
+    }
+
+    // Silently prefetch next step video so clicking "次へ" plays instantaneously
+    if (this.index + 1 < total) {
+      void loadVideoBlobUrl(this.opts.steps[this.index + 1].media, mobile);
+    }
 
     this.cardEl.createDiv({ text: step.body, cls: "ab-tour-body" });
 

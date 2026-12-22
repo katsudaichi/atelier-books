@@ -1,5 +1,5 @@
-import { BarcodeFormat } from "@zxing/library";
-import { BrowserMultiFormatReader, type IScannerControls } from "@zxing/browser";
+import { BarcodeFormat, DecodeHintType } from "@zxing/library";
+import { BrowserMultiFormatOneDReader, type IScannerControls } from "@zxing/browser";
 import { normalizeIsbn } from "./isbn";
 
 export interface InlineIsbnScannerHandle {
@@ -73,8 +73,13 @@ export async function startInlineIsbnScanner(options: {
 
   try {
     onStatus("カメラを起動中…");
-    const reader = new BrowserMultiFormatReader();
-    reader.possibleFormats = [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.CODE_128];
+    const hints = new Map<DecodeHintType, unknown>();
+    hints.set(DecodeHintType.POSSIBLE_FORMATS, [
+      BarcodeFormat.EAN_13,
+      BarcodeFormat.EAN_8,
+      BarcodeFormat.CODE_128,
+    ]);
+    const reader = new BrowserMultiFormatOneDReader(hints);
 
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: { ideal: "environment" } },

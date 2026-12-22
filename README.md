@@ -58,6 +58,8 @@ All network requests are initiated only by explicit user action (ISBN lookup or 
   - [openBD](https://openbd.jp/), [NDL Search (National Diet Library)](https://ndlsearch.ndl.go.jp/), [Google Books API](https://developers.google.com/books), [Open Library](https://openlibrary.org/), [Hanmoto.com](https://www.hanmoto.com/), and [Kinokuniya](https://www.kinokuniya.co.jp/).
 - **Page OCR** (only when the user enters their own API key and triggers a page scan):
   - [Gemini API](https://ai.google.dev/) (`generativelanguage.googleapis.com`). Images are sent directly from your device using your own API key; no third-party relay server is used.
+- **Onboarding Tutorial Videos** (only when the interactive tutorial popup is displayed):
+  - Short UI preview `.mp4` clips are fetched on demand from this plugin's public GitHub repository (`raw.githubusercontent.com/katsudaichi/atelier-books`) to keep `main.js` lightweight.
 
 ---
 

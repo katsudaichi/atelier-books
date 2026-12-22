@@ -255,6 +255,8 @@ export class AtelierBooksView extends ItemView {
   private attachFileInputEl: HTMLInputElement | null = null;
   private activeIsbnScanner: InlineIsbnScannerHandle | null = null;
   private shelfResizeObserver: ResizeObserver | null = null;
+  private shelfCoverObserver: IntersectionObserver | null = null;
+  private isViewClosed = false;
   private shelfCols: number = Platform.isMobile ? 3 : 5;
   private shelfScrollTop = 0;
   private coverRatioCache = new Map<string, number>();
@@ -293,11 +295,13 @@ export class AtelierBooksView extends ItemView {
     return "book-open";
   }
 
+  private isBookRootFilePath(filePath: string): boolean {
+    const root = this.repo.getRootPath();
+    return filePath === root || filePath.startsWith(`${root}/`);
+  }
+
   async onOpen(): Promise<void> {
-    this.registerEvent(this.app.vault.on("create", () => this.scheduleRefresh()));
-    this.registerEvent(this.app.vault.on("delete", () => this.scheduleRefresh()));
-    this.registerEvent(this.app.vault.on("rename", () => this.scheduleRefresh()));
-    this.registerEvent(this.app.metadataCache.on("changed", () => this.scheduleRefresh()));
+    this.isViewClosed = false;
     this.registerEvent(
       this.app.workspace.on("active-leaf-change", (leaf) => {
         if (leaf === this.leaf) {
@@ -311,10 +315,38 @@ export class AtelierBooksView extends ItemView {
     if (Platform.isMobile || Platform.isMobileApp || document.body.classList.contains("is-mobile")) {
       this.setupMobileToolbarAndKeyboardScroll();
     }
-    await this.render();
+
+    // Never block Obsidian's "Loading workspace..." boot screen, and ignore the thousands of boot-time vault/cache events
+    this.app.workspace.onLayoutReady(() => {
+      if (this.isViewClosed) return;
+      this.registerEvent(
+        this.app.vault.on("create", (f) => {
+          if (this.isBookRootFilePath(f.path)) this.scheduleRefresh();
+        })
+      );
+      this.registerEvent(
+        this.app.vault.on("delete", (f) => {
+          if (this.isBookRootFilePath(f.path)) this.scheduleRefresh();
+        })
+      );
+      this.registerEvent(
+        this.app.vault.on("rename", (f, oldPath) => {
+          if (this.isBookRootFilePath(f.path) || this.isBookRootFilePath(oldPath)) {
+            this.scheduleRefresh();
+          }
+        })
+      );
+      this.registerEvent(
+        this.app.metadataCache.on("changed", (f) => {
+          if (this.isBookRootFilePath(f.path)) this.scheduleRefresh();
+        })
+      );
+      void this.render();
+    });
   }
 
   async onClose(): Promise<void> {
+    this.isViewClosed = true;
     this.activeTutorial?.destroy();
     this.activeTutorial = null;
     this.cleanupEditors();
@@ -455,6 +487,10 @@ export class AtelierBooksView extends ItemView {
     if (this.shelfResizeObserver) {
       this.shelfResizeObserver.disconnect();
       this.shelfResizeObserver = null;
+    }
+    if (this.shelfCoverObserver) {
+      this.shelfCoverObserver.disconnect();
+      this.shelfCoverObserver = null;
     }
     for (const ed of this.activeEditors) ed.destroy();
     this.activeEditors = [];
@@ -1215,6 +1251,10 @@ export class AtelierBooksView extends ItemView {
       this.shelfResizeObserver.disconnect();
       this.shelfResizeObserver = null;
     }
+    if (this.shelfCoverObserver) {
+      this.shelfCoverObserver.disconnect();
+      this.shelfCoverObserver = null;
+    }
     container.empty();
 
     const q = this.shelfQuery.trim().toLowerCase();
@@ -1327,6 +1367,30 @@ export class AtelierBooksView extends ItemView {
 
     computeMetrics();
 
+    // Viewport-driven lazy cover mounting: even with 5,000+ books, only visible covers decode!
+    const eagerCoverLimit = Math.max(36, cols * 7);
+    const pendingLazyCards = new Map<HTMLElement, () => void>();
+    if (typeof IntersectionObserver !== "undefined" && filtered.length > eagerCoverLimit) {
+      this.shelfCoverObserver = new IntersectionObserver(
+        (entries, obs) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const el = entry.target as HTMLElement;
+            const mount = pendingLazyCards.get(el);
+            if (mount) {
+              pendingLazyCards.delete(el);
+              obs.unobserve(el);
+              mount();
+            }
+          }
+        },
+        {
+          root: this.contentEl,
+          rootMargin: "600px 0px",
+        }
+      );
+    }
+
     for (let idx = 0; idx < filtered.length; idx++) {
       const book = filtered[idx];
       const card = grid.createDiv({
@@ -1346,38 +1410,51 @@ export class AtelierBooksView extends ItemView {
       applyCardSize(card);
 
       if (coverSrc) {
-        const img = coverBox.createEl("img", {
-          cls: "ab-cover-img",
-          attr: {
-            src: coverSrc,
-            alt: book.meta.title,
-            loading: "lazy",
-            decoding: "async",
-            draggable: "false",
-          },
-        });
-        const applyNaturalRatio = () => {
-          if (img.naturalWidth > 0 && img.naturalHeight > 0) {
-            const r = Math.max(0.45, Math.min(1.5, img.naturalWidth / img.naturalHeight));
-            this.coverRatioCache.set(coverSrc, r);
-            if (Math.abs((cardRatios.get(card) ?? 0) - r) > 0.01) {
-              cardRatios.set(card, r);
-              applyCardSize(card);
+        const mountCoverImg = () => {
+          if (!coverBox.isConnected || coverBox.querySelector("img")) return;
+          const img = coverBox.createEl("img", {
+            cls: "ab-cover-img",
+            attr: {
+              src: coverSrc,
+              alt: book.meta.title,
+              decoding: "async",
+              draggable: "false",
+            },
+          });
+          const applyNaturalRatio = () => {
+            if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+              const r = Math.max(0.45, Math.min(1.5, img.naturalWidth / img.naturalHeight));
+              this.coverRatioCache.set(coverSrc, r);
+              if (Math.abs((cardRatios.get(card) ?? 0) - r) > 0.01) {
+                cardRatios.set(card, r);
+                applyCardSize(card);
+              }
             }
+          };
+          if (img.complete && img.naturalWidth > 0) {
+            applyNaturalRatio();
+          } else {
+            img.addEventListener("load", applyNaturalRatio, { once: true });
           }
+          img.addEventListener(
+            "error",
+            () => {
+              img.remove();
+              coverBox.addClass("is-fallback");
+              cardRatios.set(card, 2 / 3);
+              this.renderFallbackCover(coverBox, book);
+              applyCardSize(card);
+            },
+            { once: true }
+          );
         };
-        if (img.complete && img.naturalWidth > 0) {
-          applyNaturalRatio();
+
+        if (idx < eagerCoverLimit || !this.shelfCoverObserver) {
+          mountCoverImg();
         } else {
-          img.addEventListener("load", applyNaturalRatio, { once: true });
+          pendingLazyCards.set(card, mountCoverImg);
+          this.shelfCoverObserver.observe(card);
         }
-        img.addEventListener("error", () => {
-          img.remove();
-          coverBox.addClass("is-fallback");
-          cardRatios.set(card, 2 / 3);
-          this.renderFallbackCover(coverBox, book);
-          applyCardSize(card);
-        }, { once: true });
       } else {
         coverBox.addClass("is-fallback");
         this.renderFallbackCover(coverBox, book);
@@ -2746,15 +2823,45 @@ export class AtelierGraphView extends ItemView {
     return "git-fork";
   }
 
+  private isGraphClosed = false;
+
+  private isBookRootFilePath(filePath: string): boolean {
+    const root = this.repo.getRootPath();
+    return filePath === root || filePath.startsWith(`${root}/`);
+  }
+
   async onOpen(): Promise<void> {
-    this.registerEvent(this.app.vault.on("create", () => this.scheduleRefresh()));
-    this.registerEvent(this.app.vault.on("delete", () => this.scheduleRefresh()));
-    this.registerEvent(this.app.vault.on("rename", () => this.scheduleRefresh()));
-    this.registerEvent(this.app.metadataCache.on("changed", () => this.scheduleRefresh()));
-    await this.render();
+    this.isGraphClosed = false;
+    this.app.workspace.onLayoutReady(() => {
+      if (this.isGraphClosed) return;
+      this.registerEvent(
+        this.app.vault.on("create", (f) => {
+          if (this.isBookRootFilePath(f.path)) this.scheduleRefresh();
+        })
+      );
+      this.registerEvent(
+        this.app.vault.on("delete", (f) => {
+          if (this.isBookRootFilePath(f.path)) this.scheduleRefresh();
+        })
+      );
+      this.registerEvent(
+        this.app.vault.on("rename", (f, oldPath) => {
+          if (this.isBookRootFilePath(f.path) || this.isBookRootFilePath(oldPath)) {
+            this.scheduleRefresh();
+          }
+        })
+      );
+      this.registerEvent(
+        this.app.metadataCache.on("changed", (f) => {
+          if (this.isBookRootFilePath(f.path)) this.scheduleRefresh();
+        })
+      );
+      void this.render();
+    });
   }
 
   async onClose(): Promise<void> {
+    this.isGraphClosed = true;
     if (this.graphInstance) {
       this.graphInstance.destroy();
       this.graphInstance = null;
@@ -2788,42 +2895,49 @@ export class AtelierGraphView extends ItemView {
     }
 
     const nodes: GraphBookNode[] = [];
-    for (const b of books) {
-      const excerpts = await this.repo.listExcerpts(b);
-      const bookLinks = new Set<string>();
+    const batchSize = 24;
+    for (let start = 0; start < books.length; start += batchSize) {
+      const slice = books.slice(start, start + batchSize);
+      const batchNodes = await Promise.all(
+        slice.map(async (b): Promise<GraphBookNode> => {
+          const excerpts = await this.repo.listExcerpts(b);
+          const bookLinks = new Set<string>();
 
-      const indexCache = this.app.metadataCache.getFileCache(b.indexFile);
-      for (const l of indexCache?.links ?? []) {
-        const targetId = titleToId.get(l.link.split("|")[0].trim());
-        if (targetId && targetId !== b.id) bookLinks.add(targetId);
-      }
+          const indexCache = this.app.metadataCache.getFileCache(b.indexFile);
+          for (const l of indexCache?.links ?? []) {
+            const targetId = titleToId.get(l.link.split("|")[0].trim());
+            if (targetId && targetId !== b.id) bookLinks.add(targetId);
+          }
 
-      const graphExcerpts = excerpts.map((e) => {
-        const linkedBookIds = e.linkedTargets
-          .map((t) => titleToId.get(t))
-          .filter((id): id is string => Boolean(id && id !== b.id));
-        for (const id of linkedBookIds) bookLinks.add(id);
+          const graphExcerpts = excerpts.map((e) => {
+            const linkedBookIds = e.linkedTargets
+              .map((t) => titleToId.get(t))
+              .filter((id): id is string => Boolean(id && id !== b.id));
+            for (const id of linkedBookIds) bookLinks.add(id);
 
-        return {
-          id: e.id,
-          text: e.text.replace(/[=*~`#]/g, ""),
-          page: e.page,
-          entryType: e.entryType,
-          dogEared: e.dogEared,
-          tags: e.tags,
-          linkedBookIds,
-        };
-      });
+            return {
+              id: e.id,
+              text: e.text.replace(/[=*~`#]/g, ""),
+              page: e.page,
+              entryType: e.entryType,
+              dogEared: e.dogEared,
+              tags: e.tags,
+              linkedBookIds,
+            };
+          });
 
-      nodes.push({
-        id: b.id,
-        title: b.meta.title,
-        author: b.meta.author,
-        coverSrc: this.repo.resolveCoverSrc(b.meta.cover, b.indexFile.path, b.meta.isbn),
-        tags: b.meta.tags,
-        links: [...bookLinks],
-        excerpts: graphExcerpts,
-      });
+          return {
+            id: b.id,
+            title: b.meta.title,
+            author: b.meta.author,
+            coverSrc: this.repo.resolveCoverSrc(b.meta.cover, b.indexFile.path, b.meta.isbn),
+            tags: b.meta.tags,
+            links: [...bookLinks],
+            excerpts: graphExcerpts,
+          };
+        })
+      );
+      nodes.push(...batchNodes);
     }
     return nodes;
   }

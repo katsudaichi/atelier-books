@@ -104,6 +104,7 @@ export class BooksRepository {
   private pendingBookMeta = new Map<string, { patch: Partial<BookMeta>; expiresAt: number }>();
   private relaySharedPaths = new Set<string>();
   private relaySharedLoadedAt = 0;
+  private nativeShareChecker: ((bookFolderPath: string) => boolean) | null = null;
   private bookRecordCache = new Map<
     string,
     {
@@ -207,6 +208,15 @@ export class BooksRepository {
       // ignore unreadable or absent Relay data.json
     }
     this.relaySharedPaths = next;
+  }
+
+  setNativeShareChecker(fn: (bookFolderPath: string) => boolean): void {
+    this.nativeShareChecker = fn;
+  }
+
+  isBookShared(bookFolderPath: string): boolean {
+    if (this.nativeShareChecker?.(bookFolderPath)) return true;
+    return this.isBookRelayShared(bookFolderPath);
   }
 
   isBookRelayShared(bookFolderPath: string): boolean {

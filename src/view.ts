@@ -10,8 +10,10 @@ import { isValidIsbn, lookupBookByIsbn, normalizeIsbn } from "./isbn";
 import { startInlineIsbnScanner, type InlineIsbnScannerHandle } from "./isbn-scanner";
 import { createLiveMarkdownEditor, type LiveEditorHandle } from "./live-editor";
 import { OcrScanModal } from "./ocr-modal";
+import type { AtelierSyncEngine } from "./p2p-sync";
 import { attachSmoothGridReorder, attachSmoothReorder } from "./reorder";
 import type { BooksRepository } from "./repository";
+import { BookShareModal, JoinSharedBookModal } from "./sync-modal";
 import {
   DETAIL_TUTORIAL_STEPS,
   InteractiveTutorial,
@@ -272,11 +274,15 @@ export class AtelierBooksView extends ItemView {
   private wasEditingOnTouchStart = false;
   private activeTutorial: InteractiveTutorial | null = null;
   private autoTutorialTriggered = new Set<TutorialScope>();
+  private unsubSyncStatus: (() => void) | null = null;
+  private detailShareBtnEl: HTMLButtonElement | null = null;
 
   constructor(
     leaf: WorkspaceLeaf,
     private repo: BooksRepository,
+    private syncEngine: AtelierSyncEngine,
     private getSettings: () => AtelierBooksSettings,
+    private onSaveSettings: () => Promise<void>,
     private onOcrUsed?: () => void,
     private onDismissTutorial?: (scope: TutorialScope) => void
   ) {
@@ -302,6 +308,10 @@ export class AtelierBooksView extends ItemView {
 
   async onOpen(): Promise<void> {
     this.isViewClosed = false;
+    this.unsubSyncStatus?.();
+    this.unsubSyncStatus = this.syncEngine.onStatusChange(() => {
+      this.updateLiveShareHeaderBadge();
+    });
     this.registerEvent(
       this.app.workspace.on("active-leaf-change", (leaf) => {
         if (leaf === this.leaf) {
@@ -347,6 +357,9 @@ export class AtelierBooksView extends ItemView {
 
   async onClose(): Promise<void> {
     this.isViewClosed = true;
+    this.unsubSyncStatus?.();
+    this.unsubSyncStatus = null;
+    this.detailShareBtnEl = null;
     this.activeTutorial?.destroy();
     this.activeTutorial = null;
     this.cleanupEditors();
@@ -453,7 +466,7 @@ export class AtelierBooksView extends ItemView {
         // Top-bar OCR button / Lock Screen Quick OCR: create a new excerpt card with the scanned text
         if (book) {
           const curSettings = this.getSettings();
-          const sharedBy = this.repo.isBookRelayShared(book.folder.path)
+          const sharedBy = this.repo.isBookShared(book.folder.path)
             ? curSettings.memberName.trim()
             : "";
           this.markSelfMutation();
@@ -479,7 +492,61 @@ export class AtelierBooksView extends ItemView {
     }).open();
   }
 
+  public notifyRemoteBookUpdate(bookPath: string): void {
+    if (this.isViewClosed) return;
+    if (!this.selectedBookPath || this.selectedBookPath === bookPath) {
+      this.scheduleRefresh();
+    }
+  }
+
+  private updateLiveShareHeaderBadge(): void {
+    if (!this.selectedBookPath || !this.detailShareBtnEl || !this.detailShareBtnEl.isConnected) {
+      return;
+    }
+    this.renderShareButtonContent(this.detailShareBtnEl, this.selectedBookPath);
+  }
+
+  private renderShareButtonContent(btn: HTMLButtonElement, bookPath: string): void {
+    btn.empty();
+    const nativeStatus = this.syncEngine.getStatusForBook(bookPath);
+    const isLegacyRelay = !nativeStatus && this.repo.isBookRelayShared(bookPath);
+
+    if (nativeStatus) {
+      const onlineCount = nativeStatus.onlinePeers.length;
+      const isP2P = nativeStatus.p2pCount > 0;
+      btn.className = `clickable-icon ab-shared-indicator${onlineCount > 0 ? " is-live-peers" : ""}`;
+      const iconSpan = btn.createSpan({ cls: "ab-share-btn-icon" });
+      setIcon(iconSpan, "users");
+      if (onlineCount > 0) {
+        btn.createSpan({
+          cls: `ab-share-live-dot${isP2P ? " is-p2p" : ""}`,
+        });
+        btn.createSpan({
+          text: String(onlineCount + 1),
+          cls: "ab-share-peer-count",
+        });
+      }
+      btn.setAttribute(
+        "aria-label",
+        onlineCount > 0
+          ? isP2P
+            ? `リアルタイムP2P共有中（${onlineCount + 1}人接続中・タップで詳細）`
+            : `リアルタイム共有中（${onlineCount + 1}人オンライン・タップで詳細）`
+          : "すれ違い自動同期ON（タップで招待コード・接続状況）"
+      );
+    } else if (isLegacyRelay) {
+      btn.className = "clickable-icon ab-shared-indicator";
+      setIcon(btn, "users");
+      btn.setAttribute("aria-label", "共有中（タップで内蔵リアルタイム共有も設定できます）");
+    } else {
+      btn.className = "clickable-icon ab-share-trigger";
+      setIcon(btn, "users");
+      btn.setAttribute("aria-label", "この本をリアルタイム共有（招待コードを発行）");
+    }
+  }
+
   private cleanupEditors(): void {
+    this.detailShareBtnEl = null;
     if (this.activeIsbnScanner) {
       this.activeIsbnScanner.stop();
       this.activeIsbnScanner = null;
@@ -669,7 +736,7 @@ export class AtelierBooksView extends ItemView {
             await this.render();
           } else {
             const curSettings = this.getSettings();
-            const sharedBy = this.repo.isBookRelayShared(book.folder.path)
+            const sharedBy = this.repo.isBookShared(book.folder.path)
               ? curSettings.memberName.trim()
               : "";
             this.markSelfMutation();
@@ -1125,6 +1192,24 @@ export class AtelierBooksView extends ItemView {
       }
     });
 
+    const joinShareBtn = right.createEl("button", {
+      type: "button",
+      cls: "clickable-icon",
+      attr: { "aria-label": "招待コードから共有本に参加" },
+    });
+    setIcon(joinShareBtn, "user-plus");
+    joinShareBtn.addEventListener("click", () => {
+      new JoinSharedBookModal(
+        this.app,
+        this.syncEngine,
+        this.getSettings,
+        this.onSaveSettings,
+        (bookPath) => {
+          void this.openBook(bookPath);
+        }
+      ).open();
+    });
+
     const scanAddBtn = right.createEl("button", {
       type: "button",
       cls: "clickable-icon",
@@ -1495,10 +1580,12 @@ export class AtelierBooksView extends ItemView {
         setIcon(pinBadge, "pin");
       }
 
-      if (this.repo.isBookRelayShared(book.folder.path)) {
+      if (this.repo.isBookShared(book.folder.path)) {
+        const nativeSt = this.syncEngine.getStatusForBook(book.folder.path);
+        const isLive = Boolean(nativeSt && nativeSt.onlinePeers.length > 0);
         const sharedBadge = card.createDiv({
-          cls: "ab-cover-shared-badge",
-          attr: { "aria-label": "Relayで共有中" },
+          cls: `ab-cover-shared-badge${isLive ? " is-live" : ""}`,
+          attr: { "aria-label": isLive ? "リアルタイム共有・オンライン接続中" : "リアルタイム共有中" },
         });
         setIcon(sharedBadge, "users");
       }
@@ -1617,25 +1704,30 @@ export class AtelierBooksView extends ItemView {
     setIcon(scanBtn, "scan-text");
     scanBtn.addEventListener("click", () => this.triggerOcrScan("new-card"));
 
-    if (this.repo.isBookRelayShared(book.folder.path)) {
-      const sharedIndicator = navRight.createEl("button", {
-        type: "button",
-        cls: "clickable-icon ab-shared-indicator",
-        attr: {
-          "aria-label": "Relayで共有中（新規抜書きに自分の表示名タグが自動で付きます）",
-          "data-tour": "detail-share",
-        },
-      });
-      setIcon(sharedIndicator, "users");
-      sharedIndicator.addEventListener("click", () => {
-        const name = this.getSettings().memberName.trim();
-        new Notice(
-          name
-            ? `Relayで共有中の本です（新規抜書きに #${name} タグが自動で付きます）`
-            : "Relayで共有中の本です（設定画面で「自分の表示名」を入力するとタグが自動で付きます）"
-        );
-      });
-    }
+    const shareBtn = navRight.createEl("button", {
+      type: "button",
+      cls: "clickable-icon ab-share-trigger",
+      attr: {
+        "aria-label": "この本をリアルタイム共有",
+        "data-tour": "detail-share",
+      },
+    });
+    this.detailShareBtnEl = shareBtn;
+    this.renderShareButtonContent(shareBtn, book.folder.path);
+    shareBtn.addEventListener("click", () => {
+      new BookShareModal(
+        this.app,
+        book,
+        this.syncEngine,
+        this.getSettings,
+        this.onSaveSettings,
+        () => {
+          if (this.detailShareBtnEl && this.detailShareBtnEl.isConnected) {
+            this.renderShareButtonContent(this.detailShareBtnEl, book.folder.path);
+          }
+        }
+      ).open();
+    });
 
     const canvasBtn = navRight.createEl("button", {
       cls: "clickable-icon",
@@ -2329,7 +2421,7 @@ export class AtelierBooksView extends ItemView {
       if (!savedRecord) {
         if (!creatingPromise) {
           const settings = this.getSettings();
-          const sharedBy = this.repo.isBookRelayShared(book.folder.path)
+          const sharedBy = this.repo.isBookShared(book.folder.path)
             ? settings.memberName.trim()
             : "";
           this.markSelfMutation();

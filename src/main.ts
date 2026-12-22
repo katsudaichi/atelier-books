@@ -1,6 +1,8 @@
-import { App, Plugin, PluginSettingTab, Setting, WorkspaceLeaf } from "obsidian";
+import { App, Notice, Plugin, PluginSettingTab, Setting, WorkspaceLeaf } from "obsidian";
 import { registerCanvasIntegration } from "./canvas-integration";
+import { AtelierSyncEngine, DEFAULT_SYNC_RELAYS } from "./p2p-sync";
 import { BooksRepository } from "./repository";
+import { JoinSharedBookModal } from "./sync-modal";
 import { TutorialScope } from "./tutorial";
 import { AtelierBooksSettings, DEFAULT_SETTINGS } from "./types";
 import {
@@ -13,10 +15,25 @@ import {
 export default class AtelierBooksPlugin extends Plugin {
   settings: AtelierBooksSettings = { ...DEFAULT_SETTINGS };
   repo!: BooksRepository;
+  syncEngine!: AtelierSyncEngine;
 
   async onload(): Promise<void> {
     await this.loadSettings();
     this.repo = new BooksRepository(this.app, () => this.settings.booksRootFolder);
+    this.syncEngine = new AtelierSyncEngine(
+      this.app,
+      this.repo,
+      () => this.settings,
+      () => this.saveSettings(),
+      (bookPath) => {
+        for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_ATELIER_BOOKS)) {
+          if (leaf.view instanceof AtelierBooksView) {
+            leaf.view.notifyRemoteBookUpdate(bookPath);
+          }
+        }
+      }
+    );
+    this.repo.setNativeShareChecker((bookPath) => this.syncEngine.isBookShared(bookPath));
 
     this.registerView(
       VIEW_TYPE_ATELIER_BOOKS,
@@ -24,7 +41,9 @@ export default class AtelierBooksPlugin extends Plugin {
         new AtelierBooksView(
           leaf,
           this.repo,
+          this.syncEngine,
           () => this.settings,
+          () => this.saveSettings(),
           () => void this.recordOcrUsage(),
           (scope) => void this.dismissTutorial(scope)
         )
@@ -95,17 +114,80 @@ export default class AtelierBooksPlugin extends Plugin {
       },
     });
 
+    this.addCommand({
+      id: "join-shared-book",
+      name: "招待コードから共有本に参加",
+      callback: () => {
+        new JoinSharedBookModal(
+          this.app,
+          this.syncEngine,
+          () => this.settings,
+          () => this.saveSettings(),
+          (bookPath) => {
+            void (async () => {
+              const shelf = await this.activateBooksView();
+              await shelf?.openBook(bookPath);
+            })();
+          }
+        ).open();
+      },
+    });
+
     this.registerObsidianProtocolHandler("atelier-ocr", async (params) => {
       const shelf = await this.activateBooksView();
       await shelf?.openBookAndScan(params.book);
     });
 
+    this.registerObsidianProtocolHandler("atelier-share", async (params) => {
+      if (!params.code) return;
+      try {
+        const { bookPath } = await this.syncEngine.joinSharedBook(params.code);
+        new Notice("共有書籍を本棚に追加しました");
+        const shelf = await this.activateBooksView();
+        await shelf?.openBook(bookPath);
+      } catch (err) {
+        new Notice(err instanceof Error ? err.message : "共有書籍への参加に失敗しました");
+      }
+    });
+
     this.addSettingTab(new AtelierBooksSettingTab(this.app, this));
     registerCanvasIntegration(this, this.repo);
+
+    this.app.workspace.onLayoutReady(() => {
+      this.syncEngine.startAfterLayoutReady();
+
+      this.registerEvent(
+        this.app.vault.on("create", (f) => this.syncEngine.handleVaultCreateOrModify(f.path))
+      );
+      this.registerEvent(
+        this.app.vault.on("modify", (f) => this.syncEngine.handleVaultCreateOrModify(f.path))
+      );
+      this.registerEvent(
+        this.app.vault.on("delete", (f) => this.syncEngine.handleVaultDelete(f.path))
+      );
+      this.registerEvent(
+        this.app.vault.on("rename", (f, oldPath) =>
+          this.syncEngine.handleVaultRename(f.path, oldPath)
+        )
+      );
+      this.registerDomEvent(document, "visibilitychange", () => {
+        if (document.visibilityState === "hidden") {
+          this.syncEngine.flushAllOnAppHide();
+        } else if (document.visibilityState === "visible") {
+          this.syncEngine.handleAppWake();
+        }
+      });
+      this.registerDomEvent(window, "pagehide", () => {
+        this.syncEngine.flushAllOnAppHide();
+      });
+      this.registerDomEvent(window, "online", () => {
+        this.syncEngine.handleAppWake();
+      });
+    });
   }
 
   onunload(): void {
-    // Obsidian detaches registered views automatically on unload.
+    this.syncEngine?.destroy();
   }
 
   async activateBooksView(): Promise<AtelierBooksView | null> {
@@ -271,45 +353,38 @@ class AtelierBooksSettingTab extends PluginSettingTab {
           })
       );
 
-    new Setting(containerEl).setName("共同読書・共有設定").setHeading();
+    new Setting(containerEl).setName("共同読書・リアルタイム共有").setHeading();
 
-    const pluginMgr = (
-      this.app as unknown as {
-        plugins?: {
-          manifests?: Record<string, unknown>;
-          enabledPlugins?: Set<string>;
-        };
-      }
-    ).plugins;
-    const relayInstalled = Boolean(pluginMgr?.manifests && "system3-relay" in pluginMgr.manifests);
-    const relayEnabled = Boolean(pluginMgr?.enabledPlugins?.has("system3-relay"));
-
-    const openRelayStore = () => {
-      const a = document.createElement("a");
-      a.href = "obsidian://show-plugin?id=system3-relay";
-      a.click();
-    };
-
+    const sharedCount = Object.keys(this.plugin.settings.sharedBooks ?? {}).length;
     new Setting(containerEl)
-      .setName("Relay プラグイン連携（共同読書用・任意）")
+      .setName("内蔵リアルタイム共有（P2P ＋ 暗号化分散リレー）")
       .setDesc(
-        relayEnabled
-          ? "✓ Relay は有効になっています。書籍フォルダを共有して複数人でリアルタイムに抜書き・Canvasを共同編集できます。"
-          : relayInstalled
-            ? "Relay はインストール済みですが無効になっています。コミュニティプラグイン設定から有効化してください。"
-            : "複数人で書籍フォルダをリアルタイム共有するには、公式プラグイン「Relay」の導入がおすすめです（ワンタップでインストール画面を開きます）。"
+        sharedCount > 0
+          ? `現在 ${sharedCount} 冊を共有中。同時接続中は直接P2Pで高速同期・裏側補完し、アプリを閉じている間もAES-256暗号化リレー経由ですれ違い同期されます（外部プラグイン不要）。`
+          : "外部プラグインやアカウント登録なしで、書籍フォルダ（抜書き・画像・書影・Canvas）を招待コードだけでリアルタイム＆すれ違い共有できます。"
       )
       .addButton((btn) => {
-        btn.setButtonText(
-          relayEnabled ? "Relay を見る" : relayInstalled ? "Relay を開く" : "Relay をインストール"
-        );
-        if (!relayEnabled) btn.setCta();
-        btn.onClick(() => openRelayStore());
+        btn.setButtonText("招待コードから参加");
+        btn.setCta();
+        btn.onClick(() => {
+          new JoinSharedBookModal(
+            this.app,
+            this.plugin.syncEngine,
+            () => this.plugin.settings,
+            () => this.plugin.saveSettings(),
+            (bookPath) => {
+              void (async () => {
+                const shelf = await this.plugin.activateBooksView();
+                await shelf?.openBook(bookPath);
+              })();
+            }
+          ).open();
+        });
       });
 
     new Setting(containerEl)
-      .setName("自分の表示名（共有本のタグ用）")
-      .setDesc("Relayでフォルダを共有している書籍で抜書きを作成すると、タグ欄に #表示名 が自動で付きます（短いニックネーム推奨）。")
+      .setName("自分の表示名（共有本のタグ・接続表示用）")
+      .setDesc("共有している書籍で抜書きを作成すると #表示名 タグが自動で付き、同時接続メンバーにも表示されます。")
       .addText((text) =>
         text
           .setPlaceholder("例: かつ")
@@ -317,6 +392,7 @@ class AtelierBooksSettingTab extends PluginSettingTab {
           .onChange(async (value) => {
             this.plugin.settings.memberName = value.trim().replace(/^#+/, "");
             await this.plugin.saveSettings();
+            this.plugin.syncEngine.broadcastMemberProfileChanged();
           })
       );
 
@@ -353,6 +429,7 @@ class AtelierBooksSettingTab extends PluginSettingTab {
         colorPickerComp?.setValue(hex);
         updateActiveSwatch(hex);
         await this.plugin.saveSettings();
+        this.plugin.syncEngine.broadcastMemberProfileChanged();
       });
     }
     colorSetting.addColorPicker((picker) => {
@@ -362,10 +439,28 @@ class AtelierBooksSettingTab extends PluginSettingTab {
           this.plugin.settings.memberColor = value;
           updateActiveSwatch(value);
           await this.plugin.saveSettings();
+          this.plugin.syncEngine.broadcastMemberProfileChanged();
         });
       colorPickerComp = picker;
     });
     updateActiveSwatch(this.plugin.settings.memberColor || "#7c6bf0");
+
+    new Setting(containerEl)
+      .setName("分散リレーサーバー（上級者向け・通常変更不要）")
+      .setDesc(`空欄の場合は検証済みの公開分散リレー（${DEFAULT_SYNC_RELAYS.slice(0, 3).join(", ")} 等）を自動併用します。`)
+      .addText((text) =>
+        text
+          .setPlaceholder(DEFAULT_SYNC_RELAYS.join(", "))
+          .setValue((this.plugin.settings.customRelays ?? []).join(", "))
+          .onChange(async (value) => {
+            const urls = value
+              .split(/[,\s]+/)
+              .map((s) => s.trim())
+              .filter((s) => /^wss?:\/\//i.test(s));
+            this.plugin.settings.customRelays = urls.length > 0 ? urls : undefined;
+            await this.plugin.saveSettings();
+          })
+      );
 
     new Setting(containerEl).setName("チュートリアル").setHeading();
 

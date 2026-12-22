@@ -42,12 +42,25 @@ export interface TutorialState {
   detailDismissed?: boolean;
 }
 
+export interface SharedBookConfig {
+  roomId: string;
+  secretHex: string;
+  bookPath: string;
+  bookTitle: string;
+  joinedAt: number;
+  lastSyncedAt?: number;
+}
+
 export interface AtelierBooksSettings {
   booksRootFolder: string;
   geminiApiKey: string;
   ocrEllipsis: string;
   memberName: string;
   memberColor: string;
+  syncDeviceId?: string;
+  syncNostrKey?: string;
+  customRelays?: string[];
+  sharedBooks?: Record<string, SharedBookConfig>;
   graphSettings?: SavedGraphSettings;
   ocrUsage?: OcrUsageStats;
   tutorial?: TutorialState;

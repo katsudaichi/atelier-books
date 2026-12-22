@@ -14,7 +14,7 @@ A book-per-directory bookshelf, reading excerpt manager, vertical/horizontal pag
 - **Book Graph（書影グラフ）**: Force-directed graph linking book covers, tags, and excerpt nodes with adjustable physics sliders.
 - **Canvas Integration（Canvas連携）**: Insert multiple excerpts onto any Canvas via the native menu, with dog-ear styling and touch-friendly long-press drag.
 - **Interactive Video Tutorial（実物UI動画チュートリアル）**: Built-in offline PC & Mobile video walkthrough explaining every button on the Bookshelf and Book Detail screens.
-- **Shared Reading with Relay（共同読書・自動共有検出）**: Books whose folders are shared via **Relay** automatically display a shared badge and attach colored `#member` tags to new excerpts.
+- **Built-in Serverless Real-Time & Async Sharing（内蔵P2P＋暗号化分散リレー共有）**: Share any book folder (excerpts, covers, attached images, and `.canvas`) via an AES-256-GCM encrypted invite code (`abshare1:...`) with zero external plugins or accounts—live peers sync directly via WebRTC P2P while offline/asynchronous updates sync automatically via encrypted decentralized relays.
 
 ---
 
@@ -41,12 +41,11 @@ Open **Settings → Atelier Books**:
 
 ---
 
-## Shared Book Club Workflow（Relayとの併用）
+## Shared Book Club Workflow（内蔵リアルタイム＆すれ違い共有）
 
-1. Install **Atelier Books** and **Relay** (`obsidian://show-plugin?id=system3-relay`, also accessible in one click from **Settings → Atelier Books → 共同読書・共有設定**) on each member's device.
-2. Share only the specific book folder (e.g. `Books/BookTitle/`) via **Relay**.
-3. Atelier Books automatically detects Relay-shared book folders, displays a shared badge on the cover and detail header, and attaches each member's colored `#displayName` tag to new excerpts (colliding filenames automatically deduplicate as `(1)`, `(2)`, etc.).
-4. Open the book's `.canvas` file to arrange and discuss everyone's excerpts together.
+1. Open any book in **Atelier Books** and click the **Share (`users`)** button in the top header to generate and copy an encrypted invite code (`abshare1:...`).
+2. Collaborators click the **Join (`user-plus`)** button on the Bookshelf toolbar (or **Settings → Atelier Books → 招待コードから参加**) and paste the invite code.
+3. While two or more members have Obsidian open simultaneously, updates (excerpts, book metadata, images, and `.canvas`) sync directly via **WebRTC P2P** with automatic background full-resolution reconciliation. When members open the app at different times, updates sync automatically via **AES-256-GCM encrypted decentralized relays**—no external plugins or accounts required.
 
 ---
 
@@ -58,6 +57,8 @@ All network requests are initiated only by explicit user action (ISBN lookup or 
   - [openBD](https://openbd.jp/), [NDL Search (National Diet Library)](https://ndlsearch.ndl.go.jp/), [Google Books API](https://developers.google.com/books), [Open Library](https://openlibrary.org/), [Hanmoto.com](https://www.hanmoto.com/), and [Kinokuniya](https://www.kinokuniya.co.jp/).
 - **Page OCR** (only when the user enters their own API key and triggers a page scan):
   - [Gemini API](https://ai.google.dev/) (`generativelanguage.googleapis.com`). Images are sent directly from your device using your own API key; no third-party relay server is used.
+- **Optional Shared Book Sync** (only when the user explicitly creates or joins a shared book via invite code):
+  - End-to-end encrypted (`AES-256-GCM`) CRDT updates and WebRTC signaling are exchanged via public decentralized Nostr relays (`wss://yabu.me`, `wss://nos.lol`, `wss://relay.primal.net`, `wss://offchain.pub`, `wss://nostr.mom`, or user-configured relays) and public STUN servers (`stun.cloudflare.com`, `stun.l.google.com`) for direct peer-to-peer synchronization. No network connections are opened if no books are shared.
 - **Onboarding Tutorial Videos** (only when the interactive tutorial popup is displayed):
   - Short UI preview `.mp4` clips are fetched on demand from this plugin's public GitHub repository (`raw.githubusercontent.com/katsudaichi/atelier-books`) to keep `main.js` lightweight.
 
